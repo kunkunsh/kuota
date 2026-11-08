@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { Either, Schema } from "effect";
 import {
   AgentUsageRecordSchema,
+  type AgentCostBasis,
   type AgentLiveSession,
   type AgentProviderId,
   type AgentTokens,
@@ -71,6 +72,10 @@ export function nestedObject(source: JsonObject, key: string): JsonObject | null
 }
 
 export function safeTimestamp(value: unknown, fallback: Date): string {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const milliseconds = new Date(value).getTime();
+    if (Number.isFinite(milliseconds)) return new Date(milliseconds).toISOString();
+  }
   if (typeof value === "string" && value.length <= 64) {
     const milliseconds = Date.parse(value);
     if (Number.isFinite(milliseconds)) return new Date(milliseconds).toISOString();
@@ -173,6 +178,8 @@ export function createUsageRecord(
   recordId: string,
   occurredAt: string,
   tokens: AgentTokens,
+  costUsd: number | null = null,
+  costBasis: AgentCostBasis = "unavailable",
 ): AgentUsageRecord | null {
   const visibleSessionKey = sessionKey(state);
   if (visibleSessionKey === null) return null;
@@ -184,8 +191,8 @@ export function createUsageRecord(
     model: state.model,
     project: state.project,
     tokens,
-    costUsd: null,
-    costBasis: "unavailable",
+    costUsd,
+    costBasis,
   });
   return Either.isRight(decoded) ? decoded.right : null;
 }
@@ -234,6 +241,10 @@ export function addToActiveSession(
   const withinBounds = Object.values(nextTokens).every(
     (value) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_USAGE_COUNT,
   );
+  const nextReportedUsd = record.costBasis === "reported" && record.costUsd !== null
+    ? (active.reportedUsd ?? 0) + record.costUsd
+    : active.reportedUsd;
+  const reportedWithinBounds = nextReportedUsd === null || Number.isFinite(nextReportedUsd);
   return {
     ...state,
     lastActivityAt: record.occurredAt,
@@ -245,7 +256,11 @@ export function addToActiveSession(
             project: record.project,
             lastActivityAt: record.occurredAt,
             ...(withinBounds ? { tokens: nextTokens } : {}),
-            unpricedRecords: Math.min(MAX_USAGE_COUNT, item.unpricedRecords + 1),
+            ...(reportedWithinBounds ? { reportedUsd: nextReportedUsd } : {}),
+            unpricedRecords: Math.min(
+              MAX_USAGE_COUNT,
+              item.unpricedRecords + (record.costBasis === "unavailable" ? 1 : 0),
+            ),
           }
         : item,
     ),
