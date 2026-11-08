@@ -216,12 +216,12 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 
 **Interfaces:** `readCopilotLine(...)` and `readOpenCodeRows(...)` emit the same normalized entries/turn states as Task 3. `sqlite.ts` opens the database read-only and returns only selected scalar/JSON fields. No dependency is added.
 
-- [ ] **Step 1: Fetch current Node documentation with `ctx7` for `node:sqlite` read-only `DatabaseSync`, prepared statements, and close behavior**; confirm support in the project's Node 24+ runtime and the installed Bun runtime before implementation.
-- [ ] **Step 2: Write failing fixtures** for allowlisted Copilot start/turn/checkpoint/shutdown events, rejection of workspace JSONL, OpenCode v1/v2 table shapes, only selected JSON fields, incomplete/re-written assistant rows, reported cost, unsupported schema, missing database, and read-only open (write attempt rejected).
-- [ ] **Step 3: Run the focused SQLite-reader tests and confirm they fail** for the missing readers.
-- [ ] **Step 4: Implement Copilot/OpenCode readers** using validated SQL structure and parameterized values; never read message text, tool parts, or error strings.
-- [ ] **Step 5: Run focused SQLite-reader tests and package build**. If the runtime proof fails, stop and report the concrete compatibility gap; do not add a native dependency.
-- [ ] **Step 6: Commit the verified Copilot and OpenCode readers** with `feat(agent-usage): read Copilot and OpenCode usage`.
+- [x] **Step 1: Fetch current Node documentation with `ctx7` for `node:sqlite` read-only `DatabaseSync`, prepared statements, and close behavior**; confirm support in the project's Node 24+ runtime and the installed Bun runtime before implementation.
+- [x] **Step 2: Write failing fixtures** for allowlisted Copilot start/turn/checkpoint/shutdown events, rejection of workspace JSONL, OpenCode v1/v2 table shapes, only selected JSON fields, incomplete/re-written assistant rows, reported cost, unsupported schema, missing database, and read-only open (write attempt rejected).
+- [x] **Step 3: Run the focused SQLite-reader tests and confirm they fail** for the missing readers.
+- [x] **Step 4: Implement Copilot/OpenCode readers** using validated SQL structure and parameterized values; never read message text, tool parts, or error strings.
+- [x] **Step 5: Run focused SQLite-reader tests and package build**. If the runtime proof fails, stop and report the concrete compatibility gap; do not add a native dependency.
+- [x] **Step 6: Commit the verified Copilot and OpenCode readers** with `feat(agent-usage): read Copilot and OpenCode usage`.
 
 ### Task 5: Source discovery, pricing, orchestration, CLI, HTTP, Tauri, and enable config
 
