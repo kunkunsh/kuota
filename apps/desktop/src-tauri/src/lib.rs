@@ -184,6 +184,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_quota_status,
             commands::refresh_quota,
+            commands::get_agent_usage,
+            commands::clear_agent_usage,
             commands::get_quota_history,
             commands::get_quota_forecast,
             commands::collect_quota_snapshot,

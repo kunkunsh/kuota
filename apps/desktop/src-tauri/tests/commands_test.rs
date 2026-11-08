@@ -44,3 +44,9 @@ fn test_open_external_url_validation() {
     // On macOS without graphical server in tests it might succeed or spawn; checking it runs without panic
     let _ = res;
 }
+
+#[test]
+fn test_agent_usage_command_arguments_are_local_json_contracts() {
+    assert_eq!(commands::agent_usage_cli_args(false), vec!["--json", "--respect-config"]);
+    assert_eq!(commands::agent_usage_cli_args(true), vec!["--clear", "--json"]);
+}

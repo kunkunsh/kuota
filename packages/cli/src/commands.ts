@@ -4,6 +4,8 @@ import { Command, Options } from "@effect/cli";
 import * as NodeContext from "@effect/platform-node/NodeContext";
 import { Effect, Option } from "effect";
 import { formatPromptString, type ProviderId, type QuotaSnapshot } from "@kuota/core";
+import type { AgentUsageService } from "@kuota/agent-usage";
+import { agentUsageCommands } from "./agent-usage-commands.js";
 import { historyCommands, type CliRuntime } from "./history-commands.js";
 import {
   PROVIDER_METADATA,
@@ -88,6 +90,7 @@ export async function runCli(
     return module.startTui();
   },
   runtime: CliRuntime = {},
+  agentUsageService?: AgentUsageService,
 ): Promise<number> {
   let exitCode = 0;
 
@@ -261,6 +264,9 @@ export async function runCli(
       web,
       serve,
       ...historyCommands(output, providers, runtime, (code) => {
+        exitCode = code;
+      }),
+      ...agentUsageCommands(output, agentUsageService, (code) => {
         exitCode = code;
       }),
     ]),

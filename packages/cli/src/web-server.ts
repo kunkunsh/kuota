@@ -1,14 +1,18 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { Server } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { join, extname, dirname } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { Effect } from "effect";
+import { createAgentUsageService, type AgentUsageService } from "@kuota/agent-usage";
 import {
   PROVIDER_METADATA,
   readAll,
   type QuotaProvider,
   builtInProviders,
+  parseConfigPatch,
   readConfigSync,
   writeConfig,
 } from "@kuota/providers";
@@ -36,6 +40,16 @@ export interface WebServerOptions {
   port?: number;
   host?: string;
   open?: boolean;
+}
+
+function defaultAgentUsageService(): AgentUsageService {
+  const homeDirectory = homedir();
+  const config = readConfigSync();
+  return createAgentUsageService({
+    homeDirectory,
+    dataDirectory: join(homeDirectory, ".kuota", "agent-usage"),
+    enabled: config.agentUsageEnabled === true,
+  });
 }
 
 async function findWebDir(): Promise<string | null> {
@@ -79,25 +93,21 @@ function openBrowser(url: string): void {
   }
 }
 
-export async function startWebServer(
-  options: WebServerOptions = {},
+export async function createWebServer(
   output: CliOutput = {
     writeStdout: (m) => process.stdout.write(`${m}\n`),
     writeStderr: (m) => process.stderr.write(`${m}\n`),
   },
   providers: readonly QuotaProvider[] = builtInProviders(),
-): Promise<void> {
-  const port = options.port ?? 5173;
-  const host = options.host ?? "127.0.0.1";
-  const shouldOpen = options.open ?? true;
-
+  agentUsageService?: AgentUsageService,
+): Promise<Server> {
   const webDir = await findWebDir();
   let cachedEnvelope: { data: string; expiresAt: number } | null = null;
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     // Add CORS headers for local tooling and API calls
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
     if (req.method === "OPTIONS") {
@@ -116,6 +126,48 @@ export async function startWebServer(
       return;
     }
 
+    if (pathname === "/api/agents") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { "Content-Type": "application/json", Allow: "GET, OPTIONS" });
+        res.end(JSON.stringify({ error: { code: "METHOD_NOT_ALLOWED" } }));
+        return;
+      }
+      try {
+        const snapshot = await (agentUsageService ?? defaultAgentUsageService()).read();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ schemaVersion: 1, generatedAt: snapshot.generatedAt, snapshot }));
+      } catch {
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          schemaVersion: 1,
+          generatedAt: new Date().toISOString(),
+          error: { code: "AGENT_USAGE_UNAVAILABLE" },
+        }));
+      }
+      return;
+    }
+
+    if (pathname === "/api/agents/clear") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json", Allow: "POST, OPTIONS" });
+        res.end(JSON.stringify({ error: { code: "METHOD_NOT_ALLOWED" } }));
+        return;
+      }
+      try {
+        await (agentUsageService ?? defaultAgentUsageService()).clear();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), cleared: true }));
+      } catch {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          schemaVersion: 1,
+          generatedAt: new Date().toISOString(),
+          error: { code: "AGENT_USAGE_UNAVAILABLE" },
+        }));
+      }
+      return;
+    }
+
     if (pathname === "/api/config") {
       if (req.method === "GET") {
         const config = readConfigSync();
@@ -131,14 +183,27 @@ export async function startWebServer(
         });
         req.on("end", async () => {
           try {
-            const parsed = JSON.parse(body || "{}");
-            const updated = await writeConfig(parsed);
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(body || "{}");
+            } catch {
+              res.writeHead(400, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: { code: "INVALID_CONFIG" } }));
+              return;
+            }
+            const config = parseConfigPatch(parsed);
+            if (config === null) {
+              res.writeHead(400, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: { code: "INVALID_CONFIG" } }));
+              return;
+            }
+            const updated = await writeConfig(config);
             cachedEnvelope = null; // Invalidate cached telemetry
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ success: true, config: updated }));
-          } catch (err) {
+          } catch {
             res.writeHead(400, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: String(err) }));
+            res.end(JSON.stringify({ error: { code: "CONFIG_WRITE_FAILED" } }));
           }
         });
         return;
@@ -290,6 +355,23 @@ export async function startWebServer(
       </html>
     `);
   });
+
+  return server;
+}
+
+export async function startWebServer(
+  options: WebServerOptions = {},
+  output: CliOutput = {
+    writeStdout: (m) => process.stdout.write(`${m}\n`),
+    writeStderr: (m) => process.stderr.write(`${m}\n`),
+  },
+  providers: readonly QuotaProvider[] = builtInProviders(),
+  agentUsageService?: AgentUsageService,
+): Promise<void> {
+  const port = options.port ?? 5173;
+  const host = options.host ?? "127.0.0.1";
+  const shouldOpen = options.open ?? true;
+  const server = await createWebServer(output, providers, agentUsageService);
 
   return new Promise((resolve) => {
     server.listen(port, host, () => {

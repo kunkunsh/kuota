@@ -106,6 +106,12 @@ fn inject_keyring_env(cmd: &mut Command) {
     }
 }
 
+fn inject_cli_credentials(subcmd: &str, cmd: &mut Command) {
+    if subcmd != "agents" {
+        inject_keyring_env(cmd);
+    }
+}
+
 pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value, String> {
     let augmented_path = get_augmented_path();
     let repo_root = find_repo_root();
@@ -121,7 +127,7 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
                 .args(extra_args)
                 .env("PATH", &augmented_path)
                 .current_dir(root);
-            inject_keyring_env(&mut cmd);
+            inject_cli_credentials(subcmd, &mut cmd);
             let output = cmd.output();
 
             if let Ok(out) = output {
@@ -144,7 +150,7 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
                 .args(extra_args)
                 .env("PATH", &augmented_path)
                 .current_dir(root);
-            inject_keyring_env(&mut cmd);
+            inject_cli_credentials(subcmd, &mut cmd);
             let output = cmd.output();
 
             if let Ok(out) = output {
@@ -164,7 +170,7 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
     cmd.arg(subcmd)
         .args(extra_args)
         .env("PATH", &augmented_path);
-    inject_keyring_env(&mut cmd);
+    inject_cli_credentials(subcmd, &mut cmd);
     let output = cmd.output();
 
     if let Ok(out) = output {
@@ -176,7 +182,15 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
         }
     }
 
-    // Fallback: Return empty schema envelope with error
+    if subcmd == "agents" {
+        return Ok(serde_json::json!({
+            "schemaVersion": 1,
+            "generatedAt": chrono::Utc::now().to_rfc3339(),
+            "error": {"code": "AGENT_USAGE_UNAVAILABLE"}
+        }));
+    }
+
+    // Fallback: Return empty quota schema envelope with error
     Ok(serde_json::json!({
         "schemaVersion": 1,
         "generatedAt": chrono::Utc::now().to_rfc3339(),
@@ -232,6 +246,32 @@ pub async fn get_quota_status(
 #[tauri::command]
 pub async fn refresh_quota(state: State<'_, AppState>) -> Result<Value, String> {
     refresh_quota_impl(&state).await
+}
+
+pub fn agent_usage_cli_args(clear: bool) -> Vec<&'static str> {
+    if clear {
+        vec!["--clear", "--json"]
+    } else {
+        vec!["--json", "--respect-config"]
+    }
+}
+
+fn execute_agent_usage(clear: bool) -> Result<Value, String> {
+    execute_cli_subcommand("agents", &agent_usage_cli_args(clear))
+}
+
+#[tauri::command]
+pub async fn get_agent_usage() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| execute_agent_usage(false))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn clear_agent_usage() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| execute_agent_usage(true))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

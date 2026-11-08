@@ -36,6 +36,7 @@
       "dependencies": {
         "@effect/cli": "^0.77.2",
         "@effect/platform-node": "^0.108.0",
+        "@kuota/agent-usage": "workspace:*",
         "@kuota/core": "workspace:*",
         "@kuota/history": "workspace:*",
         "@kuota/providers": "workspace:*",

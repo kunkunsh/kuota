@@ -125,7 +125,7 @@ const decodeArchive = Schema.decodeUnknownEither(AgentUsageArchiveV1Schema, {
   onExcessProperty: "error",
 });
 
-function emptyParserState(): AgentUsageParserStateV1 {
+export function emptyAgentUsageParserState(): AgentUsageParserStateV1 {
   return {
     sessionKey: null,
     rootSessionKey: null,

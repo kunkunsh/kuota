@@ -3,6 +3,9 @@
  * This package is the trusted Node host layer; portable records and rollups live in `@kuota/core`.
  */
 export * from "./jsonl-reader.js";
+export * from "./paths.js";
+export * from "./prices.js";
+export * from "./service.js";
 export * from "./readers/claude.js";
 export * from "./readers/codex.js";
 export * from "./readers/copilot.js";

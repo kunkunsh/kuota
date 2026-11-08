@@ -148,24 +148,27 @@ describe("Copilot event reader", () => {
     );
     state = turn.state;
     const usageEvent = {
-      type: "assistant.usage",
+      type: "session.usage_record",
       timestamp: "2026-11-08T16:59:02.000Z",
       data: {
-        responseId: "copilot-response-private",
-        usage: { prompt_tokens: 10, completion_tokens: 4, cache_read_tokens: 2, reasoning_tokens: 1 },
+        sourceSessionId: "copilot-session-private",
+        accounting: { usageId: "copilot-response-private" },
+        usage: {
+          model: "gpt-6.1-sol",
+          inputTokens: 10,
+          outputTokens: 4,
+          cacheReadTokens: 2,
+          reasoningTokens: 1,
+        },
       },
     };
     const usage = readCopilotLine(JSON.stringify(usageEvent), state, NOW);
     const duplicate = readCopilotLine(JSON.stringify(usageEvent), usage.state, NOW);
     const checkpoint = readCopilotLine(
       JSON.stringify({
-        type: "session.checkpoint",
+        type: "session.usage_checkpoint",
         timestamp: "2026-11-08T16:59:03.000Z",
-        data: {
-          sessionId: "copilot-session-private",
-          responseId: "copilot-checkpoint-private",
-          usage: { input_tokens: 3, output_tokens: 2 },
-        },
+        data: { totalNanoAiu: 15, totalPremiumRequests: 1 },
       }),
       duplicate.state,
       NOW,
@@ -191,7 +194,7 @@ describe("Copilot event reader", () => {
     expect(usage.records).toHaveLength(1);
     expect(usage.records[0]?.tokens).toEqual({ input: 8, cacheWrite: 0, cacheRead: 2, output: 4, reasoning: 1 });
     expect(duplicate.records).toHaveLength(0);
-    expect(checkpoint.records).toHaveLength(1);
+    expect(checkpoint.records).toHaveLength(0);
     expect(ended.state.turnOpen).toBe(false);
     expect(ended.transition?.reason).toBe("complete");
     expect(shutdown.state.turnOpen).toBe(false);
