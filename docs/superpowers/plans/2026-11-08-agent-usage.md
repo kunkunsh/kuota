@@ -198,12 +198,12 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 
 **Interfaces:** `readCodexLine(line, state, now)` and `readClaudeLine(line, state, now)` return normalized entries and turn transitions; no API accepts raw lines outside the reader boundary.
 
-- [ ] **Step 1: Write failing fixtures** for Codex session metadata/model context, task start/complete/abort, per-response `token_usage_record`, cumulative `token_count` deltas, repeated response IDs, nested subagent/root association, Claude user prompts, assistant token usage, streamed duplicate updates, tool results, and end-turn/interruption cases.
-- [ ] **Step 2: Run focused reader tests and confirm they fail** on unimplemented event handling.
-- [ ] **Step 3: Implement allowlisted Codex/Claude parsing**; validate strings/numbers at extraction, retain only project basenames and hashed identities, and ignore all prompt/reply/tool content.
-- [ ] **Step 4: Run the focused JSONL-reader tests** and verify the serialized outputs contain no fixture prompt/reply text.
-- [ ] **Step 5: Run package typecheck/build** before adding more source formats.
-- [ ] **Step 6: Commit the verified Codex and Claude readers** with `feat(agent-usage): read Codex and Claude usage logs`.
+- [x] **Step 1: Write failing fixtures** for Codex session metadata/model context, task start/complete/abort, per-response `token_usage_record`, cumulative `token_count` deltas, repeated response IDs, nested subagent/root association, Claude user prompts, assistant token usage, streamed duplicate updates, tool results, and end-turn/interruption cases.
+- [x] **Step 2: Run focused reader tests and confirm they fail** on unimplemented event handling.
+- [x] **Step 3: Implement allowlisted Codex/Claude parsing**; validate strings/numbers at extraction, retain only project basenames and hashed identities, and ignore all prompt/reply/tool content.
+- [x] **Step 4: Run the focused JSONL-reader tests** and verify the serialized outputs contain no fixture prompt/reply text.
+- [x] **Step 5: Run package typecheck/build** before adding more source formats.
+- [x] **Step 6: Commit the verified Codex and Claude readers** with `feat(agent-usage): read Codex and Claude usage logs`.
 
 ### Task 4: Copilot event reader and read-only OpenCode SQLite reader
 
