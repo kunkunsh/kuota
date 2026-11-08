@@ -25,7 +25,7 @@ const MAX_COUNT = 1_000_000_000_000;
 const MAX_MODEL_LENGTH = 128;
 const MAX_PROJECT_LENGTH = 120;
 
-const TimestampSchema = Schema.String.pipe(
+export const AgentUsageTimestampSchema = Schema.String.pipe(
   Schema.filter(
     (value) =>
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(value) &&
@@ -33,7 +33,7 @@ const TimestampSchema = Schema.String.pipe(
   ),
 );
 
-const CountSchema = Schema.Number.pipe(
+export const AgentUsageCountSchema = Schema.Number.pipe(
   Schema.filter(
     (value) =>
       Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT ||
@@ -45,11 +45,11 @@ const MoneySchema = Schema.Number.pipe(
   Schema.filter((value) => Number.isFinite(value) && value >= 0 || "must be a finite nonnegative amount"),
 );
 
-const HashIdSchema = Schema.String.pipe(
+export const AgentUsageOpaqueIdSchema = Schema.String.pipe(
   Schema.filter((value) => /^[0-9a-f]{64}$/.test(value) || "must be a SHA-256 identifier"),
 );
 
-const ModelSchema = Schema.String.pipe(
+export const AgentModelIdSchema = Schema.String.pipe(
   Schema.filter(
     (value) =>
       value.length > 0 &&
@@ -59,7 +59,7 @@ const ModelSchema = Schema.String.pipe(
   ),
 );
 
-const ProjectSchema = Schema.String.pipe(
+export const AgentProjectBasenameSchema = Schema.String.pipe(
   Schema.filter(
     (value) =>
       value.length <= MAX_PROJECT_LENGTH &&
@@ -79,21 +79,21 @@ export const AgentCostBasisSchema = Schema.Literal(...AGENT_COST_BASES);
 export const AgentSourceErrorCodeSchema = Schema.Literal(...AGENT_SOURCE_ERROR_CODES);
 
 export const AgentTokensSchema = Schema.Struct({
-  input: CountSchema,
-  cacheWrite: CountSchema,
-  cacheRead: CountSchema,
-  output: CountSchema,
-  reasoning: CountSchema,
+  input: AgentUsageCountSchema,
+  cacheWrite: AgentUsageCountSchema,
+  cacheRead: AgentUsageCountSchema,
+  output: AgentUsageCountSchema,
+  reasoning: AgentUsageCountSchema,
 });
 export type AgentTokens = Schema.Schema.Type<typeof AgentTokensSchema>;
 
 export const AgentUsageRecordSchema = Schema.Struct({
-  id: HashIdSchema,
+  id: AgentUsageOpaqueIdSchema,
   provider: AgentProviderIdSchema,
-  occurredAt: TimestampSchema,
-  sessionKey: HashIdSchema,
-  model: ModelSchema,
-  project: ProjectSchema,
+  occurredAt: AgentUsageTimestampSchema,
+  sessionKey: AgentUsageOpaqueIdSchema,
+  model: AgentModelIdSchema,
+  project: AgentProjectBasenameSchema,
   tokens: AgentTokensSchema,
   costUsd: Schema.NullOr(MoneySchema),
   costBasis: AgentCostBasisSchema,
@@ -107,16 +107,16 @@ export const AgentUsageRecordSchema = Schema.Struct({
 export type AgentUsageRecord = Schema.Schema.Type<typeof AgentUsageRecordSchema>;
 
 export const AgentLiveSessionSchema = Schema.Struct({
-  id: HashIdSchema,
+  id: AgentUsageOpaqueIdSchema,
   provider: AgentProviderIdSchema,
-  startedAt: TimestampSchema,
-  lastActivityAt: TimestampSchema,
-  model: ModelSchema,
-  project: ProjectSchema,
+  startedAt: AgentUsageTimestampSchema,
+  lastActivityAt: AgentUsageTimestampSchema,
+  model: AgentModelIdSchema,
+  project: AgentProjectBasenameSchema,
   tokens: AgentTokensSchema,
   estimatedUsd: Schema.NullOr(MoneySchema),
   reportedUsd: Schema.NullOr(MoneySchema),
-  unpricedRecords: CountSchema,
+  unpricedRecords: AgentUsageCountSchema,
 });
 export type AgentLiveSession = Schema.Schema.Type<typeof AgentLiveSessionSchema>;
 
@@ -124,8 +124,8 @@ export const AgentUsageTotalsSchema = Schema.Struct({
   tokens: AgentTokensSchema,
   estimatedUsd: Schema.NullOr(MoneySchema),
   reportedUsd: Schema.NullOr(MoneySchema),
-  unpricedRecords: CountSchema,
-  recordCount: CountSchema,
+  unpricedRecords: AgentUsageCountSchema,
+  recordCount: AgentUsageCountSchema,
 });
 export type AgentUsageTotals = Schema.Schema.Type<typeof AgentUsageTotalsSchema>;
 
@@ -141,15 +141,15 @@ export type AgentUsageShare = Schema.Schema.Type<typeof AgentUsageShareSchema>;
 export const AgentUsageSourceStatusSchema = Schema.Struct({
   provider: AgentProviderIdSchema,
   state: AgentSourceStateSchema,
-  checkedAt: Schema.NullOr(TimestampSchema),
+  checkedAt: Schema.NullOr(AgentUsageTimestampSchema),
   errorCode: Schema.NullOr(AgentSourceErrorCodeSchema),
-  invalidRecords: CountSchema,
+  invalidRecords: AgentUsageCountSchema,
 });
 export type AgentUsageSourceStatus = Schema.Schema.Type<typeof AgentUsageSourceStatusSchema>;
 
 export const AgentPeriodSummarySchema = Schema.Struct({
-  fromAt: TimestampSchema,
-  toAt: TimestampSchema,
+  fromAt: AgentUsageTimestampSchema,
+  toAt: AgentUsageTimestampSchema,
   totals: AgentUsageTotalsSchema,
   providers: Schema.Array(AgentUsageShareSchema),
   models: Schema.Array(AgentUsageShareSchema),
@@ -165,7 +165,7 @@ const AgentProviderTotalsSchema = Schema.Struct({
 });
 
 export const AgentUsageBucketSchema = Schema.Struct({
-  startAt: TimestampSchema,
+  startAt: AgentUsageTimestampSchema,
   totals: AgentUsageTotalsSchema,
   providers: AgentProviderTotalsSchema,
 });
@@ -186,12 +186,12 @@ export type AgentUsageSummary = Schema.Schema.Type<typeof AgentUsageSummarySchem
 
 export const AgentUsageSnapshotV1Schema = Schema.Struct({
   schemaVersion: Schema.Literal(1),
-  generatedAt: TimestampSchema,
+  generatedAt: AgentUsageTimestampSchema,
   trackingEnabled: Schema.Boolean,
   sources: Schema.Array(AgentUsageSourceStatusSchema),
   live: Schema.Array(AgentLiveSessionSchema),
   ...summaryFields,
-  historyFrom: Schema.NullOr(TimestampSchema),
+  historyFrom: Schema.NullOr(AgentUsageTimestampSchema),
 });
 export type AgentUsageSnapshotV1 = Schema.Schema.Type<typeof AgentUsageSnapshotV1Schema>;
 

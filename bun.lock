@@ -14,9 +14,17 @@
     },
     "apps/desktop": {
       "name": "@kuota/desktop",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "devDependencies": {
         "@tauri-apps/cli": "^2.12.4",
+      },
+    },
+    "packages/agent-usage": {
+      "name": "@kuota/agent-usage",
+      "version": "0.0.0",
+      "dependencies": {
+        "@kuota/core": "workspace:*",
+        "effect": "^3.22.4",
       },
     },
     "packages/cli": {
@@ -75,7 +83,7 @@
     },
     "packages/npm-dist": {
       "name": "@kunkun.sh/kuota",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "bin": {
         "kuota": "bin/kuota.mjs",
       },
@@ -165,6 +173,8 @@
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@kunkun.sh/kuota": ["@kunkun.sh/kuota@workspace:packages/npm-dist"],
+
+    "@kuota/agent-usage": ["@kuota/agent-usage@workspace:packages/agent-usage"],
 
     "@kuota/cli": ["@kuota/cli@workspace:packages/cli"],
 

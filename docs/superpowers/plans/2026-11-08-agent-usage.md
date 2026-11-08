@@ -101,15 +101,6 @@ interface AgentUsageSnapshotV1 {
   historyFrom: string | null;
 }
 function summarizeAgentUsage(records: readonly AgentUsageRecord[], now: Date): AgentUsageSummary;
-interface AgentUsageArchiveV1 {
-  schemaVersion: 1; updatedAt: string; records: readonly AgentUsageRecord[];
-  cursors: readonly AgentUsageCursor[];
-}
-interface AgentUsageStore {
-  load(): Promise<AgentUsageArchiveV1>;
-  commit(archive: AgentUsageArchiveV1): Promise<void>;
-  clear(): Promise<void>;
-}
 ```
 
 All boundary schemas reject unknown keys, unsafe token counts, invalid timestamps, overlong IDs/names, invalid provider IDs, and negative/non-finite costs. Project labels are sanitized basenames; stable local IDs are hashes. Totals keep estimated and reported dollars separate, count unpriced records, and never mix unknown prices with zero cost. Periods are today, the trailing seven local calendar days, and the trailing 30 local calendar days; buckets are local-time aligned.
@@ -123,6 +114,28 @@ interface AgentUsageServiceOptions {
   now?: () => Date;
   enabled: boolean;
 }
+interface AgentUsageParserStateV1 {
+  sessionKey: string | null; rootSessionKey: string | null; project: string; model: string;
+  turnOpen: boolean; startedAt: string | null; lastActivityAt: string | null;
+  sawUsageRecords: boolean; fast: boolean; previousTotals: AgentTokens | null;
+  modelTotals: readonly { model: string; tokens: AgentTokens }[];
+  pendingIds: readonly string[]; activeSessions: readonly AgentLiveSession[];
+  tailRowIds: readonly number[];
+}
+interface AgentUsageCursorV1 {
+  sourceKey: string; provider: AgentProviderId; identity: string; offset: number;
+  modifiedAt: string | null; fingerprint: string; discardingOversize: boolean;
+  parserState: AgentUsageParserStateV1;
+}
+interface AgentUsageArchiveV1 {
+  schemaVersion: 1; updatedAt: string; records: readonly AgentUsageRecord[];
+  cursors: readonly AgentUsageCursorV1[];
+}
+interface AgentUsageStore {
+  load(): Promise<AgentUsageArchiveV1>;
+  transact(update: (current: AgentUsageArchiveV1) => Promise<AgentUsageArchiveV1>): Promise<AgentUsageArchiveV1>;
+  clear(): Promise<void>;
+}
 interface AgentUsageService {
   read(): Promise<AgentUsageSnapshotV1>;
   clear(): Promise<void>;
@@ -130,7 +143,7 @@ interface AgentUsageService {
 function createAgentUsageService(options: AgentUsageServiceOptions): AgentUsageService;
 ```
 
-Readers accept explicit roots and return only validated `AgentUsageRecord`, live-turn transitions, and source status. The persisted archive shape is `{ schemaVersion: 1, updatedAt, records, cursors }`; `AgentUsageCursor` is a provider-discriminated internal schema keyed by a hash of the canonical file path and contains only provider, file identity, byte offset/rowid, modified time, stable fingerprint, and minimal parser state (hashed IDs, model, project basename, counters, turn state). The service serializes archive updates across processes, deduplicates records, prunes beyond 91 days, and computes the snapshot from the validated archive. `clear()` removes only the agent-usage state. Default paths live under `~/.kuota/agent-usage`; tests always pass temporary directories.
+Readers accept explicit roots and return only validated `AgentUsageRecord`, live-turn transitions, and source status. The persisted archive shape is `{ schemaVersion: 1, updatedAt, records, cursors }`; `AgentUsageCursorV1` and `AgentUsageParserStateV1` belong to `@kuota/agent-usage`, not portable core. They contain only provider, hashed canonical file key, file identity, byte offset/rowid, modified time, stable fingerprint, and allowlisted parser state (hashed IDs, model, project basename, counters, turn state). The service serializes archive updates across processes, deduplicates records, prunes beyond 91 days, and computes the snapshot from the validated archive. `clear()` removes only the agent-usage state. Default paths live under `~/.kuota/agent-usage`; tests always pass temporary directories.
 
 ### External envelopes (Task 5)
 
@@ -164,15 +177,16 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 - Create: `packages/agent-usage/src/jsonl-reader.test.ts`
 - Create: `packages/agent-usage/src/store.test.ts`
 - Modify: `vite.config.ts`
+- Modify: `bun.lock` (register the new workspace package; no third-party dependency version change)
 
-**Interfaces:** Exports a bounded complete-line reader and validated `AgentUsageStore` operations `load`, `commit`, and `clear`; stores only normalized records, one-way file/session keys, offsets/rowids, and minimal parse state.
+**Interfaces:** Exports a bounded complete-line reader and validated `AgentUsageStore` operations `load`, lock-held `transact`, and `clear`; stores only normalized records, one-way file/session keys, offsets/rowids, and minimal parse state.
 
-- [ ] **Step 1: Write failing tests** for complete lines, a carried partial tail, a line over the configured bound, malformed JSON, no raw text in stored JSON, strict disk decoding, deduplication by record ID, stale-lock recovery, two concurrent commits, atomic replacement, clear scope, and 91-day retention.
-- [ ] **Step 2: Run the package tests and confirm failures** on missing reader/store behavior.
-- [ ] **Step 3: Implement the package and reader/store** with private file permissions, an exclusive lock, bounded lock wait, temp-file write + atomic rename, strict schema validation, and recoverable cursors.
-- [ ] **Step 4: Run `bun run test -- packages/agent-usage/src/jsonl-reader.test.ts packages/agent-usage/src/store.test.ts`** and confirm all invariants pass.
-- [ ] **Step 5: Add the root Vite alias for `@kuota/agent-usage`** and verify `bun run typecheck` recognizes the new package.
-- [ ] **Step 6: Commit the verified store and reader** with `feat(agent-usage): add bounded local archive and JSONL reader`.
+- [x] **Step 1: Write failing tests** for complete lines, a carried partial tail, a line over the configured bound, malformed JSON, no raw text in stored JSON, strict disk decoding, deduplication by record ID, stale-lock recovery, two concurrent transactions preserving both updates, atomic replacement, clear scope, and 91-day record/cursor retention.
+- [x] **Step 2: Run the package tests and confirm failures** on missing reader/store behavior.
+- [x] **Step 3: Implement the package and reader/store** with private file permissions, an exclusive lock, bounded lock wait, temp-file write + atomic rename, strict schema validation, and recoverable cursors.
+- [x] **Step 4: Run `bun run test -- packages/agent-usage/src/jsonl-reader.test.ts packages/agent-usage/src/store.test.ts`** and confirm all invariants pass.
+- [x] **Step 5: Add the root Vite alias for `@kuota/agent-usage`** and verify `bun run typecheck` recognizes the new package.
+- [x] **Step 6: Commit the verified store and reader** with `feat(agent-usage): add bounded local archive and JSONL reader`.
 
 ### Task 3: Codex and Claude Code JSONL readers
 

@@ -12,6 +12,7 @@ export default defineConfig({
       "@kuota/core": src("core"),
       "@kuota/providers": src("providers"),
       "@kuota/history": src("history"),
+      "@kuota/agent-usage": src("agent-usage"),
       "@kuota/tui": src("tui"),
       "@kuota/kunkun": src("kunkun"),
     },
