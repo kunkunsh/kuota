@@ -236,13 +236,13 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 
 **Interfaces:** `createAgentUsageService(options)` conforms to the service contract above. Add CLI `agents [--json] [--clear]`; add `GET /api/agents`, `POST /api/agents/clear`; add Tauri `get_agent_usage` and `clear_agent_usage`. Preserve `agentUsageEnabled?: boolean` when reading/writing the existing config.
 
-- [ ] **Step 1: Write failing tests** for default/override path discovery, four-source failure isolation, enabled=false causing no source reads, working/open turn close after idle, duplicate and restart-safe records, current table pricing versus unknown model, reported versus estimated cost, config round-trip preserving unrelated fields, CLI JSON envelope/clear, local HTTP method behavior, and Tauri command registration/argument forwarding.
-- [ ] **Step 2: Run focused service/config/CLI tests and confirm they fail** on missing integrations.
-- [ ] **Step 3: Implement source path discovery and pricing** using documented local paths and an explicit bundled table from official pricing facts; do not fetch prices or source data over the network.
-- [ ] **Step 4: Implement the orchestrator and store lifecycle**: scan only when enabled, use per-source status, deduplicate and update cursors atomically, apply 91-day retention, and expose `clear()` for only the agent store.
-- [ ] **Step 5: Implement CLI, HTTP, and Tauri adapters** over the one service; validate HTTP methods and do not alter quota/status envelopes.
-- [ ] **Step 6: Run the focused service/config/CLI tests and `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test commands_test`**; confirm all new and existing command contracts pass.
-- [ ] **Step 7: Commit the verified local service and adapters** with `feat(cli): expose local agent usage snapshots`.
+- [x] **Step 1: Write failing tests** for default/override path discovery, four-source failure isolation, enabled=false causing no source reads, working/open turn close after idle, duplicate and restart-safe records, current table pricing versus unknown model, reported versus estimated cost, config round-trip preserving unrelated fields, CLI JSON envelope/clear, local HTTP method behavior, and Tauri command registration/argument forwarding.
+- [x] **Step 2: Run focused service/config/CLI tests and confirm they fail** on missing integrations.
+- [x] **Step 3: Implement source path discovery and pricing** using documented local paths and an explicit bundled table from official pricing facts; do not fetch prices or source data over the network.
+- [x] **Step 4: Implement the orchestrator and store lifecycle**: scan only when enabled, use per-source status, deduplicate and update cursors atomically, apply 91-day retention, and expose `clear()` for only the agent store.
+- [x] **Step 5: Implement CLI, HTTP, and Tauri adapters** over the one service; validate HTTP methods and do not alter quota/status envelopes.
+- [x] **Step 6: Run the focused service/config/CLI tests and `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test commands_test`**; confirm all new and existing command contracts pass.
+- [x] **Step 7: Commit the verified local service and adapters** with `feat(cli): expose local agent usage snapshots`.
 
 ### Task 6: Real Usage and Projects dashboard with live refresh
 
