@@ -152,7 +152,7 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 - [x] **Step 3: Implement the schemas and pure summarizer** in `agent-usage.ts`; use injected `now` and local calendar boundaries, clamp no invalid values into fake zeros, and derive the exported types from Effect Schema.
 - [x] **Step 4: Run `bun run test -- packages/core/src/agent-usage.test.ts`** and confirm the focused contract/aggregation cases pass.
 - [x] **Step 5: Run `bun run typecheck`** to prove downstream type exports compile.
-- [ ] **Step 6: Commit the verified core contract** with `feat(core): add local agent usage contracts and summaries`.
+- [x] **Step 6: Commit the verified core contract** with `feat(core): add local agent usage contracts and summaries`.
 
 ### Task 2: Bounded JSONL reader and concurrent local store
 

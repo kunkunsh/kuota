@@ -7,3 +7,4 @@ export * from "./history/schema.js";
 export * from "./forecast/forecast.js";
 export * from "./catalog.js";
 export * from "./menubar.js";
+export * from "./agent-usage.js";
