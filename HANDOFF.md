@@ -2,23 +2,33 @@
 
 > **READ THIS FIRST before changing code.** This file is the authoritative work-in-progress handoff for a future AI agent. It describes the **existing implemented baseline**, the **not-yet-implemented proposals**, exact steps to continue, safe boundaries and verification. Read source/tests rather than treating plans as implemented code.
 
-- **Last handoff update:** 2026-11-06 (Toronto timezone)
+- **Last handoff update:** 2026-11-08 (Toronto timezone)
 - **Owner:** HK
-- **Local repo:** `/Users/hk/Dev/kuota` on `HKs-Mac-mini.local`
-- **Branch at planning start:** `main`
+- **Current local repo:** `/Volumes/Portable2TB/ExtDev/kuota`
+- **Current branch:** `codex/agent-usage`
 - **Baseline implementation commit:** `41a13e9 feat: bootstrap Kuota Effect CLI and UniView TUI with quota adapters`
-- **Git remote:** None configured at planning start; **do not publish/push** without HK's explicit instruction.
+- **Git remote:** `origin` is configured; **do not publish/push** without HK's explicit instruction.
 - **Drive master folder:** [Google Drive / projects / kuota](https://drive.google.com/drive/folders/10RVDLtwfJGPQnI9sX5LKpkqGVqLdXdU5)
 - **Earlier design/research folder:** [Google Drive / projects / Kunkun V2.1 / Research / Kuota](https://drive.google.com/drive/folders/1tbFYypqi8QTF7TCX4TMKdUB96Dt_uxvi)
 
-> **2026-11-06 LATER UPDATE — coding resumed & Snapshot / Concept UI fully integrated.**
+> **2026-11-08 UPDATE — local multi-agent usage is implemented.**
+>
+> - **Sources:** bounded local readers for Codex, Claude Code, GitHub Copilot CLI, and OpenCode in `packages/agent-usage`. The normalized store retains 91 days, validates persisted/IPC data, and coordinates writers with a lock. Its archive cap is 300,000 records / 128 MiB to accommodate real local histories while remaining bounded.
+> - **Interfaces:** `kuota agents --json`, `GET /api/agents`, `POST /api/agents/clear`, and Tauri `get_agent_usage` / `clear_agent_usage` share the versioned snapshot. Quota `status --json` is unchanged. The CLI read is explicit; dashboard tracking is off until enabled in Usage or Projects.
+> - **Dashboard:** Usage shows live sessions, refresh, provider-filtered trends, model totals and cost provenance. Projects shows sanitized project shares and a 13-week activity view. The dashboard's clear action pauses tracking and clears only Kuota's archive; provider source logs are untouched.
+> - **Data boundary:** no prompt, reply, tool content, credentials, absolute work path, raw source row, or full session ID is stored or uploaded. Project labels are basenames and session/file identifiers are hashes. Local state is under `~/.kuota/agent-usage`.
+> - **Local smoke:** the sanitized scan succeeded for Codex and Claude Code; Copilot was empty; OpenCode returned `READ_FAILED` on this machine. Provider failures remain isolated in the snapshot.
+> - **Verification:** `bun run test` passed 37 files / 235 tests; `bun run typecheck`, `bun run build`, `bun run build:release`, and the Tauri command tests passed (4 tests). The Web UI build reports a >500 kB chunk warning. The release bundle contains the agents CLI and dashboard and no fixture prompts or local source data.
+> - **Plan:** [`docs/superpowers/plans/2026-11-08-agent-usage.md`](docs/superpowers/plans/2026-11-08-agent-usage.md). Implementation commits are local; do not push.
+
+> **2026-11-06 LATER UPDATE — coding resumed & Snapshot / Concept UI fully integrated at that time.**
 >
 > - **CLI:** Complete suite including `status`, `providers`, `doctor`, `collect --once`, `history`, `forecast`, `pace`, `snapshot [--inspect] [--json]` (live vendor read with full field inspection), and `snapshots [--limit n] [--json]` (journal query).
 > - **TUI:** UniView interactive terminal dashboard (`p` provider cycle, `w` window cycle, `r` refresh, `s` snapshot inspector toggle, `q` quit).
 > - **Web UI / Kunkun v2.1:** Full React 19 + shadcn dashboard implementing all 11 concept screens from Google Drive and HK's reference screenshots. Added runnable Vite dev server (`bun run dev` or `bun run dev:web` on `http://localhost:5173`) with live/mock fixtures and interactive snapshot inspector drawers.
 > - **Verification:** 133 tests across 18 test files pass; `bun run typecheck` has 0 errors; all 6 monorepo packages build cleanly (`vp run -r build`). Zero cloud deployment or credential reading without user consent.
 
-> **2026-11-06 UPDATE — HK asked us to STOP further programming and hand all files to another AI.** The original 32-test baseline remains, plus one small already-written pure pacing slice (13 tests). At last Mac mini verification **45 tests across 8 suites and `bun run typecheck` passed**. No journal/forecast/CLI integration/Kunkun cloud UI is implemented. Current changes are not committed. For the exact status, known image QA problems and full implementation prompt, read:
+> **2026-11-06 HISTORICAL NOTE — HK asked us to STOP further programming and hand all files to another AI at that time.** Later work resumed on 2026-11-08 and is summarized above. For the exact historical status, known image QA problems and implementation prompt, read:
 >
 > - [`docs/implementation-status-2026-11-06.md`](docs/implementation-status-2026-11-06.md)
 > - [`docs/design/2026-11-06-kuota-concept-gallery.md`](docs/design/2026-11-06-kuota-concept-gallery.md) — 11 numbered shadcn page images
@@ -44,16 +54,19 @@
 | Codex rate limits                    | `packages/providers/src/codex/{protocol,transport,index}.ts` | Implemented, **live tested** via `codex app-server`                                    |
 | Antigravity quota                    | `packages/providers/src/antigravity/index.ts`                | Implemented, **live tested** via `agy -p /usage`                                       |
 | Claude subscription quota            | `packages/providers/src/claude/index.ts`                     | Implemented, fixture-tested; **not live tested** on Mac mini because Claude logged out |
-| CLI                                  | `packages/cli/src/{main,commands}.ts`                        | `status`, `providers`, `doctor`, `tui`; `--json` schema 1                              |
+| Local agent usage                    | `packages/core/src/agent-usage.ts`, `packages/agent-usage/src/` | Codex, Claude Code, Copilot CLI, OpenCode; strict local records and 91-day summaries |
+| CLI / local HTTP                     | `packages/cli/src/{main,commands,web-server}.ts`                | Quota commands plus `agents --json`, `/api/agents`, and archive clear                 |
+| Kunkun Usage / Projects dashboard    | `packages/kunkun/src/{dev-entry.tsx,components/views/}`         | Opt-in local sessions, trends, project shares, and activity; no fixed usage fixtures  |
+| Tauri local agent commands           | `apps/desktop/src-tauri/src/{commands,lib}.rs`                 | `get_agent_usage` / `clear_agent_usage` use the CLI snapshot contract                  |
 | UniView TUI                          | `packages/tui/src/{main,app}.tsx`                            | Rendered in automated tests; **manual interactive TTY smoke pending**                  |
-| Build/test toolchain                 | root `package.json`, `vite.config.ts`                        | Four packages; Vite Plus `vp` commands                                                 |
+| Build/test toolchain                 | root `package.json`, `vite.config.ts`                        | Bun workspaces and Vite Plus `vp` commands                                             |
 
-**Verification:** 2026-11-06: **8 suites / 45 tests passing**, including 13 new pace tests; `bun run typecheck` passed. `bun run build` / `bun run check` have **not** been repeated after pace addition; do not claim they are green. Earlier 2026-11-05: 7 suites / 32 tests, build 4/4, typecheck/check passed. Mac mini versions then: Bun 1.4.4, Node 24.13.0, Vite Plus 1.5.0, Claude Code 2.1.63, Codex 0.147.0, agy 1.5.1. `claude auth status --json` reported `loggedIn:false`; `~/.claude/.credentials.json` unavailable. All these source states can change; verify anew. Detailed logs: `docs/implementation-status-2026-11-06.md` and prior `2026-11-05.md`.
+**Previous baseline verification:** 2026-11-06: **8 suites / 45 tests passing**, including 13 new pace tests; `bun run typecheck` passed. Current verification is recorded in the 2026-11-08 update above. Earlier 2026-11-05: 7 suites / 32 tests, build 4/4, typecheck/check passed. Mac mini versions then: Bun 1.4.4, Node 24.13.0, Vite Plus 1.5.0, Claude Code 2.1.63, Codex 0.147.0, agy 1.5.1. `claude auth status --json` reported `loggedIn:false`; `~/.claude/.credentials.json` unavailable at that time. These source states can change; verify anew. Detailed logs: `docs/implementation-status-2026-11-06.md` and prior `2026-11-05.md`.
 
 ### Commands to run now
 
 ```bash
-cd /Users/hk/Dev/kuota
+cd /Volumes/Portable2TB/ExtDev/kuota
 git status --short --branch
 git log -3 --oneline
 
@@ -68,6 +81,7 @@ bun run cli -- doctor --json
 bun run cli -- status --json
 bun run cli -- status --provider codex --json
 bun run cli -- status --provider antigravity --json
+kuota agents --json          # explicit local scan; updates the sanitized archive/cursors
 
 # Built Node executable after build
 node packages/cli/dist/main.mjs providers --json
@@ -78,6 +92,8 @@ bun run tui
 
 **Do not run in a loop.** The current one-shot CLI has no shared persistent cooldown. Real providers may rate-limit. Avoid querying Claude repeatedly on 429. Do not paste complete JSON if it contains any unexpected account info. `doctor` only asserts executable presence, not authentication. In remote Desktop Commander pseudo-terminal, the UniView real TTY cannot be verified; use Mac Terminal.app for `bun run tui`.
 
+`kuota agents --json` reads local agent histories and updates Kuota's normalized archive/cursors. It is an explicit local scan, separate from the desktop opt-in, and can take several seconds for a large history. Do not print or paste its full JSON output; use aggregate counts and per-source status only.
+
 ## 2. Current package architecture and hard boundaries
 
 ```text
@@ -87,29 +103,37 @@ kuota/
 ├── package.json                          <- Bun workspaces, Vite Plus scripts
 ├── packages/
 │   ├── core/src/                         <- platform-neutral Effect schemas + normalize
+│   │   └── agent-usage.ts                <- versioned local usage DTOs and period summaries
+│   ├── agent-usage/src/                   <- bounded local readers, prices, store, orchestration
 │   ├── providers/src/
 │   │   ├── registry.ts                   <- QuotaProvider, builtInProviders, readAll
 │   │   ├── codex/                        <- app-server JSON-RPC probe
 │   │   ├── claude/                       <- OAuth private usage HTTP probe
 │   │   └── antigravity/                  <- agy structured print probe
 │   ├── cli/src/                          <- @effect/cli + JSON/plain output
-│   └── tui/src/                          <- UniView React render + keyboard
+│   ├── tui/src/                          <- UniView React render + keyboard
+│   └── kunkun/src/                       <- Usage / Projects dashboard and local client bridge
+├── apps/desktop/src-tauri/src/            <- local agent usage IPC adapters
 └── docs/
     ├── implementation-status-2026-11-05.md
     ├── specs/2026-11-05-kuota-design.md  <- original v0.1 vision; aspirational
     ├── research/2026-11-06-kuota-provider-research.md
     └── superpowers/
         ├── specs/2026-11-06-kuota-phase2-design.md
+        ├── specs/2026-11-08-agent-usage-design.md
         └── plans/
             ├── 2026-11-05-kuota-mvp.md  <- original implemented MVP plan
             ├── 2026-11-06-kuota-refresh-service.md
             ├── 2026-11-06-kuota-provider-hardening.md
-            └── 2026-11-06-kuota-kunkun-integration.md
+            ├── 2026-11-06-kuota-kunkun-integration.md
+            └── 2026-11-08-agent-usage.md
 ```
 
 **Read `packages/core/src/types.ts` before changing shapes.** Actual `QuotaSnapshot` only has `provider`, `status`, `fetchedAt`, `source`, `windows`, `errorCode`; no account ID, billing, or cache metadata. The old `docs/specs/2026-11-05-kuota-design.md` sketches aspirational properties beyond the MVP. The **2026-11-06 spec** describes forward-compatible handling while preserving JSON v1. An implementation agent should prioritize **actual code and tests over old spec wording** and update docs when changing it.
 
-## 3. Prioritized instructions for next implementation agent
+## 3. Historical 2026-11-06 priorities
+
+> This priority list and the immediate task slice below were written before the 2026-11-08 work. Treat them as historical context; check the current plan files and branch before selecting another task. The 2026-11-08 local agent usage plan is the current source for that feature.
 
 | Order | Plan                                                                                             | Why                                                                  | Requires approval?                                             |
 | ----- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------- |

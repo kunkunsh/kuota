@@ -255,13 +255,13 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 
 **Interfaces:** Add optional typed `agentUsage`, `agentUsageEnabled`, `onAgentUsageRefresh`, `onAgentUsageEnable`, and `onAgentUsageClear` props/context; `UsageView` and `ProjectsView` render only supplied data and explicit disabled/unavailable states.
 
-- [ ] **Step 1: Write failing component tests** for disabled tracking without invoking data refresh, accessible enable/clear actions, two live rows plus a count badge, elapsed-time display, provider/model/project/tokens, API estimate versus reported cost labels, unknown-price handling, period changes, empty trend, and real project sorting with no fabricated values.
-- [ ] **Step 2: Run focused UI tests and confirm they fail** against existing fixed demo values and missing props.
-- [ ] **Step 3: Implement the Now and Trend cards** using typed snapshot buckets; update totals, model breakdown, and ActivityTerrain data from the same snapshot; retain responsive layout and reduced-motion/accessibility behavior.
-- [ ] **Step 4: Replace the fixed project rows with data-backed shares** and add the first-use opt-in/clear control. Persist `agentUsageEnabled` via the existing Tauri config or `/api/config` path.
-- [ ] **Step 5: Wire snapshot loading and refresh** through `DevApp`/router. Poll only while Usage is visible; update elapsed time locally between reads and use a slower read cadence when idle.
-- [ ] **Step 6: Run focused UI tests and `bun run typecheck`**; confirm the production dashboard contains no fixed session or token/cost fixtures.
-- [ ] **Step 7: Commit the verified dashboard** with `feat(kunkun): show local agent sessions and usage`.
+- [x] **Step 1: Write failing component tests** for disabled tracking without invoking data refresh, accessible enable/clear actions, two live rows plus a count badge, elapsed-time display, provider/model/project/tokens, API estimate versus reported cost labels, unknown-price handling, period changes, empty trend, and real project sorting with no fabricated values.
+- [x] **Step 2: Run focused UI tests and confirm they fail** against existing fixed demo values and missing props.
+- [x] **Step 3: Implement the Now and Trend cards** using typed snapshot buckets; update totals, model breakdown, and ActivityTerrain data from the same snapshot; retain responsive layout and reduced-motion/accessibility behavior.
+- [x] **Step 4: Replace the fixed project rows with data-backed shares** and add the first-use opt-in/clear control. Persist `agentUsageEnabled` via the existing Tauri config or `/api/config` path.
+- [x] **Step 5: Wire snapshot loading and refresh** through `DevApp`/router. Poll only while Usage is visible; update elapsed time locally between reads and use a slower read cadence when idle.
+- [x] **Step 6: Run focused UI tests and `bun run typecheck`**; confirm the production dashboard contains no fixed session or token/cost fixtures.
+- [x] **Step 7: Commit the verified dashboard** with `feat(kunkun): show local agent sessions and usage` (`d75121a`).
 
 ### Task 7: Documentation, handoff, package proof, and independent review
 
@@ -269,11 +269,11 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 - Modify: `README.md`, `README.zh-CN.md`, `HANDOFF.md`
 - Modify any package/release files required by the actual `build:release` result; do not create a new public API unless the bundler requires it.
 
-- [ ] **Step 1: Document** `kuota agents --json`, opt-in behavior, local 91-day retention, supported source paths, cost semantics, clear-data action, and the fact that no prompt/tool content is retained or uploaded.
-- [ ] **Step 2: Update `HANDOFF.md`** with the verified package, source support, data boundaries, and actual verification; remove only statements made stale by this implementation.
-- [ ] **Step 3: Run focused tests, then `bun run typecheck`, `bun run build`, `bun run build:release`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test commands_test`, and `git diff --check`**. Report any unavailable or failed command accurately.
-- [ ] **Step 4: Inspect generated release artifacts and the final diff**; confirm no source logs, secrets, or fixture prompts entered generated files or docs.
-- [ ] **Step 5: Commit the verified docs and handoff** with `docs(kuota): document local agent usage and privacy`.
+- [x] **Step 1: Document** `kuota agents --json`, opt-in behavior, local 91-day retention, supported source paths, cost semantics, clear-data action, and the fact that no prompt/tool content is retained or uploaded.
+- [x] **Step 2: Update `HANDOFF.md`** with the verified package, source support, data boundaries, and actual verification; remove only statements made stale by this implementation.
+- [x] **Step 3: Run focused tests, then `bun run typecheck`, `bun run build`, `bun run build:release`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test commands_test`, and `git diff --check`**. Report any unavailable or failed command accurately.
+- [x] **Step 4: Inspect generated release artifacts and the final diff**; confirm no source logs, secrets, or fixture prompts entered generated files or docs.
+- [x] **Step 5: Commit the verified docs and handoff** with `docs(kuota): document local agent usage and privacy`.
 - [ ] **Step 6: Request one independent `gpt-6.1-sol` code review** focused on trust boundaries, storage races/retention, provider parsing, cost labeling, CLI/Tauri parity, and accessibility. Fix confirmed findings with a failing test first, rerun the affected proof and full suite, then commit the fixes.
 - [ ] **Step 7: Update the model-routing ledger** with the verified design-review and implementation-review outcomes, keeping token counts unknown unless the tool reports them.
 

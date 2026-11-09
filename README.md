@@ -88,7 +88,27 @@ npx @kunkun.sh/kuota status --json
 npx @kunkun.sh/kuota doctor
 npx @kunkun.sh/kuota pace
 npx @kunkun.sh/kuota forecast
+npx @kunkun.sh/kuota agents --json
 ```
+
+### Local agent sessions and usage
+
+The Usage and Projects views can show active sessions, token trends, model and project totals, and 13 weeks of activity for Codex, Claude Code, GitHub Copilot CLI, and OpenCode. Desktop and local web tracking is **off by default**; choose **Enable local agent tracking** in either view to opt in. The preference is stored in `~/.kuota/config.json`.
+
+The CLI command `kuota agents --json` is an explicit local read and does not require the desktop preference. It returns the same versioned snapshot used by the dashboard. Run `kuota agents --clear --json` to clear Kuota's normalized archive. The dashboard's **Clear local data** action also pauses tracking. Neither clear action deletes the source agent histories; a later enabled scan or explicit CLI read can import them again.
+
+Kuota checks these local sources (the environment variables can relocate their roots):
+
+| Agent | Local source |
+| :--- | :--- |
+| Codex | `$CODEX_HOME/sessions` and `archived_sessions` (default `~/.codex/`) |
+| Claude Code | `$CLAUDE_CONFIG_DIR/projects` (default `~/.claude/projects`) |
+| GitHub Copilot CLI | `$COPILOT_HOME/session-state/*/events.jsonl` (default `~/.copilot/`) |
+| OpenCode | `$OPENCODE_DB`, or `$XDG_DATA_HOME/opencode/opencode.db` (default `~/.local/share/opencode/opencode.db`) |
+
+The local archive and scan cursors live under `~/.kuota/agent-usage` and are retained for 91 days. Kuota stores normalized token counts, model names, sanitized project basenames, hashed session/file IDs, and minimal scan state. It does not store prompts, replies, tool content, credentials, absolute working paths, raw source rows, or full session IDs, and it does not upload this usage data.
+
+Costs are labeled by source. API-equivalent estimates use the bundled public API price table and are not subscription bills. Provider-reported costs remain separate. Unknown model prices stay unavailable rather than being shown as `$0`.
 
 ---
 
@@ -145,7 +165,7 @@ for (const snapshot of snapshots) {
 
 ## 🛠 Building From Source
 
-Requirements: [Bun](https://bun.sh) (>= 1.2), [Rust](https://rust-lang.org) (stable), Node.js (>= 22).
+Requirements: [Bun](https://bun.sh) (>= 1.2), [Rust](https://rust-lang.org) (stable), Node.js (>= 24).
 
 ```bash
 # Clone the repository

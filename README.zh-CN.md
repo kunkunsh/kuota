@@ -90,7 +90,27 @@ npx @kunkun.sh/kuota status --json
 npx @kunkun.sh/kuota doctor
 npx @kunkun.sh/kuota pace
 npx @kunkun.sh/kuota forecast
+npx @kunkun.sh/kuota agents --json
 ```
+
+### 本地 Agent 会话与用量
+
+Usage 和 Projects 页面可展示 Codex、Claude Code、GitHub Copilot CLI 与 OpenCode 的活动会话、token 趋势、模型和项目汇总，以及 13 周活动记录。桌面端和本地 Web 的追踪**默认关闭**；在任一页面点击 **Enable local agent tracking** 后才会启用。设置保存在 `~/.kuota/config.json`。
+
+`kuota agents --json` 是用户主动执行的本地读取命令，不受桌面追踪开关限制，并返回看板使用的同版本快照。`kuota agents --clear --json` 会清除 Kuota 归一化后的本地归档；看板中的 **Clear local data** 还会暂停追踪。清除操作不会删除各 Agent 自己的历史日志；之后重新启用追踪或再次主动运行 CLI 时，日志可能被重新导入。
+
+Kuota 会检查以下本地来源（可通过环境变量调整根目录）：
+
+| Agent | 本地来源 |
+| :--- | :--- |
+| Codex | `$CODEX_HOME/sessions` 和 `archived_sessions`（默认 `~/.codex/`） |
+| Claude Code | `$CLAUDE_CONFIG_DIR/projects`（默认 `~/.claude/projects`） |
+| GitHub Copilot CLI | `$COPILOT_HOME/session-state/*/events.jsonl`（默认 `~/.copilot/`） |
+| OpenCode | `$OPENCODE_DB`，或 `$XDG_DATA_HOME/opencode/opencode.db`（默认 `~/.local/share/opencode/opencode.db`） |
+
+本地归档和扫描游标保存在 `~/.kuota/agent-usage`，保留 91 天。Kuota 只保存归一化 token 数量、模型名、脱敏后的项目目录名、哈希化会话/文件 ID 和继续扫描所需的最少状态。不会保存提示词、回复、工具内容、凭证、绝对工作路径、原始日志行或完整会话 ID，也不会上传这些用量数据。
+
+费用会标明来源。API 等价估算使用随软件附带的公开 API 价格表，不代表订阅账单；供应商报告的费用单独显示。未知模型价格会保持不可用，不会显示成 `$0`。
 
 ---
 
@@ -147,7 +167,7 @@ for (const snapshot of snapshots) {
 
 ## 🛠 本地开发与源码编译
 
-环境要求：[Bun](https://bun.sh) (>= 1.2), [Rust](https://rust-lang.org) (stable), Node.js (>= 22)。
+环境要求：[Bun](https://bun.sh) (>= 1.2), [Rust](https://rust-lang.org) (stable), Node.js (>= 24)。
 
 ```bash
 # 克隆仓库
