@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -118,6 +118,22 @@ describe("createAgentUsageStore", () => {
     });
   });
 
+  it("skips archive replacement when a transaction returns the same state", async () => {
+    await withStore(async (directory, store) => {
+      await store.transact(async (current) => ({ ...current, records: [record()] }));
+      const archivePath = join(directory, "state.json");
+      const oldTime = new Date(NOW.getTime() - DAY);
+      await utimes(archivePath, oldTime, oldTime);
+      const before = await stat(archivePath);
+
+      await store.transact(async (current) => current);
+
+      const after = await stat(archivePath);
+      expect(after.ino).toBe(before.ino);
+      expect(after.mtimeMs).toBe(before.mtimeMs);
+    });
+  });
+
   it("recovers a stale lock left by an exited writer", async () => {
     await withStore(async (directory, store) => {
       const lock = join(directory, ".lock");
@@ -161,6 +177,44 @@ describe("createAgentUsageStore", () => {
 
       expect((await store.load()).records.map((item) => item.id)).toEqual(["4".repeat(64)]);
       expect((await store.load()).cursors.map((item) => item.sourceKey)).toEqual(["6".repeat(64)]);
+    });
+  });
+
+  it("prunes expired records before applying the archive record limit", async () => {
+    await withStore(async (_directory, store) => {
+      const occurredAt = new Date(NOW.getTime() - 92 * DAY).toISOString();
+      const expiredRecords = Array.from({ length: 100_001 }, (_, index) => {
+        const suffix = index.toString(16).padStart(8, "0");
+        return record({
+          id: `0${"a".repeat(55)}${suffix}`,
+          sessionKey: `1${"b".repeat(55)}${suffix}`,
+          occurredAt,
+        });
+      });
+      const recentRecord = record({ id: "e".repeat(64), occurredAt: NOW.toISOString() });
+
+      await store.transact(async (current) => ({
+        ...current,
+        records: [...expiredRecords, recentRecord],
+      }));
+
+      expect((await store.load()).records.map((item) => item.id)).toEqual([recentRecord.id]);
+    });
+  });
+
+  it("keeps recent history above the previous 100,000-record ceiling", async () => {
+    await withStore(async (_directory, store) => {
+      const recentRecords = Array.from({ length: 100_001 }, (_, index) => {
+        const suffix = index.toString(16).padStart(8, "0");
+        return record({
+          id: `2${"c".repeat(55)}${suffix}`,
+          sessionKey: `3${"d".repeat(55)}${suffix}`,
+        });
+      });
+
+      await store.transact(async (current) => ({ ...current, records: recentRecords }));
+
+      expect((await store.load()).records).toHaveLength(100_001);
     });
   });
 

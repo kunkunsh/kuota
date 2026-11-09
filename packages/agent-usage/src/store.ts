@@ -21,10 +21,10 @@ import {
   type AgentUsageRecord,
 } from "@kuota/core";
 
-const RETENTION_DAYS = 91;
+export const AGENT_USAGE_RETENTION_DAYS = 91;
 const DAY_MS = 86_400_000;
-const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
-const MAX_RECORDS = 100_000;
+const DEFAULT_MAX_BYTES = 128 * 1024 * 1024;
+const MAX_RECORDS = 300_000;
 const MAX_CURSORS = 10_000;
 const MAX_MODEL_TOTALS = 256;
 const MAX_PENDING_IDS = 10_000;
@@ -124,6 +124,12 @@ export interface AgentUsageStoreOptions {
 const decodeArchive = Schema.decodeUnknownEither(AgentUsageArchiveV1Schema, {
   onExcessProperty: "error",
 });
+const decodeRecord = Schema.decodeUnknownEither(AgentUsageRecordSchema, {
+  onExcessProperty: "error",
+});
+const decodeCursor = Schema.decodeUnknownEither(AgentUsageCursorV1Schema, {
+  onExcessProperty: "error",
+});
 
 export function emptyAgentUsageParserState(): AgentUsageParserStateV1 {
   return {
@@ -153,6 +159,10 @@ function errorCode(error: unknown): string | null {
   return typeof error.code === "string" ? error.code : null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function processIsRunning(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -168,19 +178,40 @@ function normalizeArchive(
   candidate: AgentUsageArchiveV1,
   now: Date,
 ): AgentUsageArchiveV1 {
-  const candidateResult = decodeArchive(candidate);
-  if (Either.isLeft(candidateResult)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
-  const validated = candidateResult.right;
-  const cutoff = now.getTime() - RETENTION_DAYS * DAY_MS;
+  const raw = candidate as unknown;
+  if (!isRecord(raw)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
+  const keys = Object.keys(raw).sort();
+  if (
+    keys.length !== 4 ||
+    keys[0] !== "cursors" ||
+    keys[1] !== "records" ||
+    keys[2] !== "schemaVersion" ||
+    keys[3] !== "updatedAt" ||
+    raw.schemaVersion !== 1 ||
+    !Array.isArray(raw.records) ||
+    !Array.isArray(raw.cursors)
+  ) {
+    throw new AgentUsageStoreError("INVALID_ARCHIVE");
+  }
+  const updatedAt = Schema.decodeUnknownEither(AgentUsageTimestampSchema)(raw.updatedAt);
+  if (Either.isLeft(updatedAt)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
+
+  const cutoff = now.getTime() - AGENT_USAGE_RETENTION_DAYS * DAY_MS;
   const records = new Map<string, AgentUsageRecord>();
-  for (const record of validated.records) {
-    if (Date.parse(record.occurredAt) >= cutoff) records.set(record.id, record);
+  for (const rawRecord of raw.records) {
+    const decoded = decodeRecord(rawRecord);
+    if (Either.isLeft(decoded)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
+    if (Date.parse(decoded.right.occurredAt) >= cutoff) records.set(decoded.right.id, decoded.right);
   }
 
   const cursors = new Map<string, AgentUsageCursorV1>();
-  for (const cursor of validated.cursors) {
-    const modifiedAt = cursor.modifiedAt === null ? NaN : Date.parse(cursor.modifiedAt);
-    if (Number.isFinite(modifiedAt) && modifiedAt >= cutoff) cursors.set(cursor.sourceKey, cursor);
+  for (const rawCursor of raw.cursors) {
+    const decoded = decodeCursor(rawCursor);
+    if (Either.isLeft(decoded)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
+    const modifiedAt = decoded.right.modifiedAt === null ? NaN : Date.parse(decoded.right.modifiedAt);
+    if (Number.isFinite(modifiedAt) && modifiedAt >= cutoff) {
+      cursors.set(decoded.right.sourceKey, decoded.right);
+    }
   }
 
   const normalized = {
@@ -322,6 +353,7 @@ export function createAgentUsageStore(options: AgentUsageStoreOptions): AgentUsa
         withLock(async () => {
           const current = await readArchive();
           const candidate = await update(current);
+          if (candidate === current) return current;
           const normalized = normalizeArchive(candidate, now());
           await writeArchive(normalized);
           return normalized;

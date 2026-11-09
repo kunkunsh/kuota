@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -201,6 +201,28 @@ describe("local agent usage service", () => {
       expect(restarted.periods.today.totals.recordCount).toBe(1);
       expect(restarted.periods.today.totals.tokens.input).toBe(80);
       expect(first.live[0]?.estimatedUsd).toBeGreaterThan(0);
+    });
+  });
+
+  it("does not replace the archive when a repeated scan changes no stored facts", async () => {
+    await withTempHome(async (home, data) => {
+      const paths = discoverAgentUsagePaths(home, {});
+      const codexFile = join(paths.codexSessionDirectories[0]!, "session.jsonl");
+      await mkdir(join(codexFile, ".."), { recursive: true });
+      await writeFile(codexFile, codexEvents());
+      const service = createAgentUsageService({ homeDirectory: home, dataDirectory: data, enabled: true, now: () => NOW, environment: {} });
+      await service.read();
+
+      const archivePath = join(data, "state.json");
+      const oldTime = new Date(NOW.getTime() - 86_400_000);
+      await utimes(archivePath, oldTime, oldTime);
+      const before = await stat(archivePath);
+
+      await service.read();
+
+      const after = await stat(archivePath);
+      expect(after.ino).toBe(before.ino);
+      expect(after.mtimeMs).toBe(before.mtimeMs);
     });
   });
 });

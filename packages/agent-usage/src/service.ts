@@ -27,6 +27,7 @@ import { priceAgentUsageRecord } from "./prices.js";
 import { AgentOpenCodeSqliteError } from "./readers/sqlite.js";
 import {
   createAgentUsageStore,
+  AGENT_USAGE_RETENTION_DAYS,
   emptyAgentUsageArchive,
   emptyAgentUsageParserState,
   type AgentUsageArchiveV1,
@@ -43,6 +44,7 @@ const MAX_SOURCE_DIRECTORIES = 20_000;
 const MAX_SOURCE_DEPTH = 8;
 const MAX_COPILOT_DEPTH = 1;
 const IDLE_CLOSE_MS = 5 * 60_000;
+const DAY_MS = 86_400_000;
 
 export interface AgentUsageServiceOptions {
   readonly homeDirectory: string;
@@ -220,6 +222,7 @@ async function scanJsonlFile(
   }> => {
     let parserState = initialState;
     const records: AgentUsageRecord[] = [];
+    const retainAfter = now.getTime() - AGENT_USAGE_RETENTION_DAYS * DAY_MS;
     let invalidRecords = 0;
     const result = await readAppendedJsonl(path, cursor, (value) => {
       const line = JSON.stringify(value);
@@ -232,7 +235,7 @@ async function scanJsonlFile(
       for (const record of parsed.records) {
         const pricedRecord = priceAgentUsageRecord(record);
         parserState = applyEstimatedPriceToLiveSession(parserState, record, pricedRecord);
-        records.push(pricedRecord);
+        if (Date.parse(pricedRecord.occurredAt) >= retainAfter) records.push(pricedRecord);
       }
       invalidRecords += parsed.invalidRecords;
     });
@@ -472,14 +475,34 @@ export function createAgentUsageService(options: AgentUsageServiceOptions): Agen
           statuses = scans.map((scan) => scan.status).sort(
             (left, right) => AGENT_PROVIDER_IDS.indexOf(left.provider) - AGENT_PROVIDER_IDS.indexOf(right.provider),
           );
+          const retentionCutoff = generatedAt.getTime() - AGENT_USAGE_RETENTION_DAYS * DAY_MS;
+          let archiveChanged = current.records.some((record) => Date.parse(record.occurredAt) < retentionCutoff) ||
+            current.cursors.some((cursor) =>
+              cursor.modifiedAt === null || Date.parse(cursor.modifiedAt) < retentionCutoff,
+            );
           const records = new Map(current.records.map((record) => [record.id, record]));
           for (const scan of scans) {
-            for (const record of scan.records) records.set(record.id, priceAgentUsageRecord(record));
+            for (const record of scan.records) {
+              const pricedRecord = priceAgentUsageRecord(record);
+              const existing = records.get(pricedRecord.id);
+              if (existing === undefined || JSON.stringify(existing) !== JSON.stringify(pricedRecord)) {
+                records.set(pricedRecord.id, pricedRecord);
+                archiveChanged = true;
+              }
+            }
           }
           const cursors = new Map(current.cursors.map((cursor) => [cursor.sourceKey, cursor]));
           for (const scan of scans) {
-            for (const cursor of scan.cursors) cursors.set(cursor.sourceKey, closeIdleParserState(cursor, generatedAt));
+            for (const cursor of scan.cursors) {
+              const closedCursor = closeIdleParserState(cursor, generatedAt);
+              const existing = cursors.get(closedCursor.sourceKey);
+              if (existing === undefined || JSON.stringify(existing) !== JSON.stringify(closedCursor)) {
+                cursors.set(closedCursor.sourceKey, closedCursor);
+                archiveChanged = true;
+              }
+            }
           }
+          if (!archiveChanged) return current;
           return {
             schemaVersion: 1 as const,
             updatedAt: generatedAt.toISOString(),
