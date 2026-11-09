@@ -50,12 +50,7 @@ const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
 
 function modelPrice(model: string): ModelPrice | null {
   const candidate = model.toLowerCase().split("/").at(-1) ?? "";
-  const exact = MODEL_PRICES[candidate];
-  if (exact !== undefined) return exact;
-  for (const [modelId, price] of Object.entries(MODEL_PRICES)) {
-    if (candidate.startsWith(`${modelId}-`)) return price;
-  }
-  return null;
+  return MODEL_PRICES[candidate] ?? null;
 }
 
 function unavailable(record: AgentUsageRecord): AgentUsageRecord {

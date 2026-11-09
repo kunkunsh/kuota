@@ -145,6 +145,7 @@ export function UsageView({
   const [localNow, setLocalNow] = React.useState(() => now ?? new Date());
   const [showAllLive, setShowAllLive] = React.useState(false);
   const displayNow = localNow;
+  const refreshIntervalMs = agentUsageRefreshIntervalMs(agentUsage);
 
   React.useEffect(() => {
     if (now !== undefined) setLocalNow(now);
@@ -152,13 +153,17 @@ export function UsageView({
 
   React.useEffect(() => {
     if (!shouldRefreshAgentUsage(agentUsageEnabled, onAgentUsageRefresh)) return;
-    if (agentUsage === null) void onAgentUsageRefresh?.();
+    void onAgentUsageRefresh?.();
+  }, [agentUsageEnabled, onAgentUsageRefresh]);
+
+  React.useEffect(() => {
+    if (!shouldRefreshAgentUsage(agentUsageEnabled, onAgentUsageRefresh)) return;
     const timer = window.setInterval(
       () => void onAgentUsageRefresh?.(),
-      agentUsageRefreshIntervalMs(agentUsage),
+      refreshIntervalMs,
     );
     return () => window.clearInterval(timer);
-  }, [agentUsageEnabled, agentUsage, onAgentUsageRefresh]);
+  }, [agentUsageEnabled, onAgentUsageRefresh, refreshIntervalMs]);
 
   React.useEffect(() => {
     if (!agentUsageEnabled || (agentUsage?.live.length ?? 0) === 0) return;
@@ -384,7 +389,7 @@ export function UsageView({
         {agentUsage.sources.map((source) => (
           <div key={source.provider} className="rounded-lg border border-slate-200 px-3 py-2 dark:border-zinc-800">
             <span className="font-medium text-slate-700 dark:text-zinc-200">{PROVIDER_LABELS[source.provider]}</span>
-            <span className="ml-2">{source.state}</span>
+            <span className="ml-2">{source.errorCode === null ? source.state : `${source.state} · ${source.errorCode}`}</span>
           </div>
         ))}
       </div>

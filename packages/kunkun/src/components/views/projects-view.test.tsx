@@ -83,4 +83,19 @@ describe("ProjectsView agent usage", () => {
     expect(html).toContain("API estimate $0.25");
     expect(html).toContain("Provider reported $0.12");
   });
+
+  it("shows partial local source status beside preserved project totals", () => {
+    const data = snapshot([record("a", "shared-project", 100)]);
+    const usage = {
+      ...data,
+      sources: data.sources.map((source) => source.provider === "codex"
+        ? { ...source, state: "partial" as const, errorCode: "STORE_ERROR" as const }
+        : source),
+    };
+    const html = renderToStaticMarkup(<ProjectsView agentUsage={usage} agentUsageEnabled />);
+
+    expect(html).toContain("Some local source data is incomplete");
+    expect(html).toContain("Codex · partial · STORE_ERROR");
+    expect(html).toContain("110 tokens");
+  });
 });

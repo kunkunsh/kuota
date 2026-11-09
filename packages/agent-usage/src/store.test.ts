@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -151,6 +151,63 @@ describe("createAgentUsageStore", () => {
     });
   });
 
+  it("waits for the stale-lock recovery guard before acquiring the writer lock", async () => {
+    await withStore(async (directory, store) => {
+      const recoveryGuard = join(directory, ".lock-recovery");
+      await writeFile(recoveryGuard, `${process.pid}:recovery-in-progress`);
+      const pending = store.transact(async (current) => ({ ...current, records: [record()] }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await expect(access(join(directory, "state.json"))).rejects.toThrow();
+
+      await rm(recoveryGuard, { force: true });
+      await pending;
+      expect((await store.load()).records).toHaveLength(1);
+    });
+  });
+
+  it("recovers a stale recovery guard left by an exited process", async () => {
+    await withStore(async (directory, store) => {
+      const recoveryGuard = join(directory, ".lock-recovery");
+      await writeFile(recoveryGuard, "2147483647:recovery-stale");
+      await utimes(recoveryGuard, new Date(0), new Date(0));
+      const lock = join(directory, ".lock");
+      await writeFile(lock, "2147483647:writer-stale");
+      await utimes(lock, new Date(0), new Date(0));
+      const recovered = createAgentUsageStore({
+        directory,
+        now: () => NOW,
+        staleLockMs: 1,
+        lockTimeoutMs: 500,
+      });
+
+      await recovered.transact(async (current) => ({ ...current, records: [record()] }));
+
+      expect((await store.load()).records).toHaveLength(1);
+      await expect(access(recoveryGuard)).rejects.toThrow();
+    });
+  });
+
+  it("serializes stale-lock recovery across independent store instances", async () => {
+    await withStore(async (directory, store) => {
+      const lockPath = join(directory, ".lock");
+      await writeFile(lockPath, "2147483647:stale-owner");
+      await utimes(lockPath, new Date(0), new Date(0));
+      const first = createAgentUsageStore({ directory, now: () => NOW, staleLockMs: 1, lockTimeoutMs: 1000 });
+      const second = createAgentUsageStore({ directory, now: () => NOW, staleLockMs: 1, lockTimeoutMs: 1000 });
+
+      await Promise.all([
+        first.transact(async (current) => ({ ...current, records: [...current.records, record({ id: "1".repeat(64) })] })),
+        second.transact(async (current) => ({ ...current, records: [...current.records, record({ id: "2".repeat(64) })] })),
+      ]);
+
+      expect((await store.load()).records.map((item) => item.id).sort()).toEqual([
+        "1".repeat(64),
+        "2".repeat(64),
+      ]);
+      await expect(access(join(directory, ".lock-recovery"))).rejects.toThrow();
+    });
+  });
+
   it("retains only the 91-day window", async () => {
     await withStore(async (_directory, store) => {
       const oldRecord = record({
@@ -215,6 +272,56 @@ describe("createAgentUsageStore", () => {
       await store.transact(async (current) => ({ ...current, records: recentRecords }));
 
       expect((await store.load()).records).toHaveLength(100_001);
+    });
+  });
+
+  it("rejects a byte-capacity update without replacing the prior archive", async () => {
+    await withStore(async (directory, store) => {
+      await store.transact(async (current) => ({ ...current, records: [record()] }));
+      const archivePath = join(directory, "state.json");
+      const previousBytes = await readFile(archivePath, "utf8");
+      const boundedStore = createAgentUsageStore({
+        directory,
+        now: () => NOW,
+        maxBytes: Buffer.byteLength(previousBytes) + 1,
+      });
+
+      await expect(
+        boundedStore.transact(async (current) => ({
+          ...current,
+          records: [...current.records, record({ id: "f".repeat(64), sessionKey: "e".repeat(64) })],
+        })),
+      ).rejects.toMatchObject({ code: "STATE_TOO_LARGE" });
+      expect(await readFile(archivePath, "utf8")).toBe(previousBytes);
+      expect((await boundedStore.load()).records).toHaveLength(1);
+    });
+  });
+
+  it("stores the observed 323,366-record 91-day history within the bounded archive", async () => {
+    await withStore(async (directory, store) => {
+      const records = Array.from({ length: 323_366 }, (_, index) => {
+        const suffix = index.toString(16).padStart(8, "0");
+        return record({
+          id: `6${"c".repeat(55)}${suffix}`,
+          sessionKey: `7${"d".repeat(55)}${suffix}`,
+        });
+      });
+
+      const saved = await store.transact(async (current) => ({ ...current, records }));
+
+      expect(saved.records).toHaveLength(323_366);
+      expect((await stat(join(directory, "state.json"))).size).toBeLessThan(256 * 1024 * 1024);
+    });
+  });
+
+  it("rejects one record beyond the bounded archive count", async () => {
+    await withStore(async (_directory, store) => {
+      await expect(
+        store.transact(async (current) => ({
+          ...current,
+          records: new Array<typeof current.records[number]>(500_001),
+        })),
+      ).rejects.toMatchObject({ code: "STATE_TOO_LARGE" });
     });
   });
 

@@ -2,9 +2,11 @@ import { Either, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_PROVIDER_IDS,
+  AgentUsageSummarySchema,
   AgentUsageRecordSchema,
   decodeAgentUsageSnapshotV1,
   summarizeAgentUsage,
+  type AgentUsageRecord,
 } from "./agent-usage.js";
 
 const decodeRecord = Schema.decodeUnknownEither(AgentUsageRecordSchema, {
@@ -88,6 +90,28 @@ describe("summarizeAgentUsage", () => {
     expect(totals.estimatedUsd).toBeNull();
     expect(totals.reportedUsd).toBeNull();
     expect(totals.recordCount).toBe(1);
+  });
+
+  it("keeps valid 128-character model IDs inside the summary contract", () => {
+    const longModel = `m${"a".repeat(127)}`;
+    const longRecord: AgentUsageRecord = {
+      id: "a".repeat(64),
+      provider: "codex",
+      occurredAt: now.toISOString(),
+      sessionKey: "b".repeat(64),
+      model: longModel,
+      project: "kuota",
+      tokens: { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, reasoning: 0 },
+      costUsd: null,
+      costBasis: "unavailable",
+    };
+    const summary = summarizeAgentUsage(
+      [longRecord],
+      now,
+    );
+    const decoded = Schema.decodeUnknownEither(AgentUsageSummarySchema, { onExcessProperty: "error" })(summary);
+
+    expect(Either.isRight(decoded)).toBe(true);
   });
 });
 

@@ -98,6 +98,7 @@ describe("UsageView agent usage", () => {
 
     expect(html).toContain("Enable local agent tracking");
     expect(shouldRefreshAgentUsage(false, refresh)).toBe(false);
+    expect(shouldRefreshAgentUsage(true, refresh)).toBe(true);
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -170,6 +171,20 @@ describe("UsageView agent usage", () => {
     expect(html).toContain("Provider reported $0.12");
     expect(html).toContain("API estimate $0.1200");
     expect(html).toContain("Provider reported $0.0700");
+  });
+
+  it("keeps prior totals visible and surfaces a local store-capacity warning", () => {
+    const data = snapshot([record("a", "codex", "gpt-6.1-sol", "kuota", 100, 50, null, "unavailable")]);
+    const usage = {
+      ...data,
+      sources: data.sources.map((source) => source.provider === "codex"
+        ? { ...source, state: "partial" as const, errorCode: "STORE_ERROR" as const }
+        : source),
+    };
+    const html = renderToStaticMarkup(<UsageView agentUsage={usage} agentUsageEnabled />);
+
+    expect(html).toContain("150");
+    expect(html).toContain("partial · STORE_ERROR");
   });
 
   it("selects hourly and daily trend buckets from the chosen local period", () => {

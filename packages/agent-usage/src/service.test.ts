@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { access, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { access, appendFile, chmod, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -99,6 +99,14 @@ describe("agent usage paths and pricing", () => {
     );
     expect(estimate.costUsd).toBeNull();
     expect(estimate.costBasis).toBe("unavailable");
+  });
+
+  it("does not inherit a sibling model price for unknown model variants", () => {
+    for (const model of ["claude-sonnet-4-9", "claude-sonnet-4-6-experimental", "gpt-6.1-sol-preview"]) {
+      const result = priceAgentUsageRecord(usageRecord({ model }));
+      expect(result.costBasis).toBe("unavailable");
+      expect(result.costUsd).toBeNull();
+    }
   });
 });
 
@@ -223,6 +231,58 @@ describe("local agent usage service", () => {
       const after = await stat(archivePath);
       expect(after.ino).toBe(before.ino);
       expect(after.mtimeMs).toBe(before.mtimeMs);
+    });
+  });
+
+  it("keeps the prior snapshot visible when a new archive write exceeds local capacity", async () => {
+    await withTempHome(async (home, data) => {
+      const paths = discoverAgentUsagePaths(home, {});
+      const codexFile = join(paths.codexSessionDirectories[0]!, "session.jsonl");
+      await mkdir(join(codexFile, ".."), { recursive: true });
+      await writeFile(codexFile, codexEvents());
+      const service = createAgentUsageService({ homeDirectory: home, dataDirectory: data, enabled: true, now: () => NOW, environment: {} });
+      const first = await service.read();
+      await appendFile(codexFile, `${JSON.stringify({
+        timestamp: NOW.toISOString(),
+        type: "event_msg",
+        payload: {
+          type: "token_usage_record",
+          response_id: "service-codex-response-second-private",
+          token_usage: { input_tokens: 50, cached_input_tokens: 10, output_tokens: 15 },
+        },
+      })}\n`);
+      await chmod(data, 0o500);
+
+      let failedWrite: Awaited<ReturnType<typeof service.read>>;
+      try {
+        failedWrite = await service.read();
+      } finally {
+        await chmod(data, 0o700);
+      }
+
+      expect(first.periods.today.totals.recordCount).toBe(1);
+      expect(failedWrite.periods.today.totals.recordCount).toBe(1);
+      expect(failedWrite.sources.every((source) => source.state === "partial" && source.errorCode === "STORE_ERROR")).toBe(true);
+    });
+  });
+
+  it("skips expired source files until their modification time enters retention", async () => {
+    await withTempHome(async (home, data) => {
+      const paths = discoverAgentUsagePaths(home, {});
+      const codexFile = join(paths.codexSessionDirectories[0]!, "session.jsonl");
+      await mkdir(join(codexFile, ".."), { recursive: true });
+      await writeFile(codexFile, codexEvents());
+      const expiredTime = new Date(NOW.getTime() - 92 * 86_400_000);
+      await utimes(codexFile, expiredTime, expiredTime);
+      const service = createAgentUsageService({ homeDirectory: home, dataDirectory: data, enabled: true, now: () => NOW, environment: {} });
+
+      const expired = await service.read();
+      expect(expired.periods.today.totals.recordCount).toBe(0);
+      await expect(access(join(data, "state.json"))).rejects.toThrow();
+
+      await utimes(codexFile, NOW, NOW);
+      const refreshed = await service.read();
+      expect(refreshed.periods.today.totals.recordCount).toBe(1);
     });
   });
 });

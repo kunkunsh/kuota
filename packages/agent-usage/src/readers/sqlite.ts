@@ -8,7 +8,6 @@ import { statSync } from "node:fs";
 const SQLITE_ERROR_CODES = ["DATABASE_MISSING", "READ_FAILED", "UNSUPPORTED_SCHEMA"] as const;
 export type AgentOpenCodeSqliteErrorCode = (typeof SQLITE_ERROR_CODES)[number];
 
-const MAX_DATABASE_BYTES = 512 * 1024 * 1024;
 const MAX_SESSION_ROWS = 10_000;
 const MAX_MESSAGE_ROWS = 100_000;
 const RETENTION_DAYS = 91;
@@ -76,7 +75,7 @@ function errorCode(error: unknown): string | null {
 function ensureDatabaseFile(path: string): void {
   try {
     const file = statSync(path);
-    if (!file.isFile() || file.size > MAX_DATABASE_BYTES) throw new AgentOpenCodeSqliteError("READ_FAILED");
+    if (!file.isFile()) throw new AgentOpenCodeSqliteError("READ_FAILED");
   } catch (error) {
     if (error instanceof AgentOpenCodeSqliteError) throw error;
     throw new AgentOpenCodeSqliteError(errorCode(error) === "ENOENT" ? "DATABASE_MISSING" : "READ_FAILED");
@@ -221,7 +220,7 @@ function messageQuery(
     FROM ${messageTable} AS m
     INNER JOIN ${sessionTable} AS s ON s.id = m.session_id
     WHERE ${role} = 'assistant' AND m.time_created >= ? AND length(m.data) <= 1048576
-    ORDER BY m.time_created, m.id
+    ORDER BY m.time_created DESC, m.id DESC
     LIMIT ?
   `;
 }

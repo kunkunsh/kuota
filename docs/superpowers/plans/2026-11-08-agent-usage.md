@@ -274,8 +274,8 @@ Readers accept explicit roots and return only validated `AgentUsageRecord`, live
 - [x] **Step 3: Run focused tests, then `bun run typecheck`, `bun run build`, `bun run build:release`, `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test commands_test`, and `git diff --check`**. Report any unavailable or failed command accurately.
 - [x] **Step 4: Inspect generated release artifacts and the final diff**; confirm no source logs, secrets, or fixture prompts entered generated files or docs.
 - [x] **Step 5: Commit the verified docs and handoff** with `docs(kuota): document local agent usage and privacy`.
-- [ ] **Step 6: Request one independent `gpt-6.1-sol` code review** focused on trust boundaries, storage races/retention, provider parsing, cost labeling, CLI/Tauri parity, and accessibility. Fix confirmed findings with a failing test first, rerun the affected proof and full suite, then commit the fixes.
-- [ ] **Step 7: Update the model-routing ledger** with the verified design-review and implementation-review outcomes, keeping token counts unknown unless the tool reports them.
+- [x] **Step 6: Request one independent `gpt-6.1-sol` code review** focused on trust boundaries, storage races/retention, provider parsing, cost labeling, CLI/Tauri parity, and accessibility. Fix confirmed findings with a failing test first, rerun the affected proof and full suite, then commit the fixes.
+- [x] **Step 7: Update the model-routing ledger** with the verified design-review and implementation-review outcomes, keeping token counts unknown unless the tool reports them.
 
 ## Execution
 

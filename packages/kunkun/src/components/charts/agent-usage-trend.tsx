@@ -154,6 +154,30 @@ export function AgentUsageTrend({
           <span>Total: {total.toLocaleString()} tokens</span>
         </figcaption>
       </figure>
+      {hasRecords && (
+        <ol className="sr-only" aria-label={`${period} local agent usage details`}>
+          {buckets.map((bucket) => {
+            const date = new Date(bucket.startAt);
+            const timeLabel = date.toLocaleString(undefined, {
+              month: "short",
+              day: "numeric",
+              hour: period === "today" ? "numeric" : undefined,
+            });
+            const providerDetails = selectedProviders.map((provider) =>
+              `${PROVIDER_LABELS[provider]}: ${providerTokenCount(bucket, provider).toLocaleString()} tokens`,
+            );
+            const bucketTotal = selectedProviders.reduce(
+              (sum, provider) => sum + providerTokenCount(bucket, provider),
+              0,
+            );
+            return (
+              <li key={bucket.startAt}>
+                {timeLabel}: {providerDetails.join(", ")}. Total: {bucketTotal.toLocaleString()} tokens.
+              </li>
+            );
+          })}
+        </ol>
+      )}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500 dark:text-zinc-400" aria-label="Provider color legend">
         {selectedProviders.map((provider) => (
           <span key={provider} className="inline-flex items-center gap-1">

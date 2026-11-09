@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -263,6 +263,60 @@ describe("OpenCode read-only SQLite reader", () => {
       expect(JSON.stringify(rewritten)).not.toContain("OPENCODE TOOL PRIVATE");
       expect(JSON.stringify(rewritten)).not.toContain("/Users/alice");
     });
+  });
+
+  it("keeps the newest OpenCode messages when the bounded query truncates", async () => {
+    await withTempDatabase(async (path, database) => {
+      v1Schema(database);
+      insertSession(database, "session");
+      const insert = database.prepare(
+        "INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)",
+      );
+      const rowCount = 100_001;
+      const oldestAt = NOW.getTime() - rowCount * 1000;
+      const latestAt = NOW.getTime() - 1000;
+      database.exec("BEGIN");
+      for (let index = 0; index < rowCount; index += 1) {
+        const time = oldestAt + index * 1000;
+        const messageId = `usage-${index.toString().padStart(6, "0")}`;
+        insert.run(messageId, SESSION_ID, time, time, assistantData({ input: 1, output: 1 }, null));
+      }
+      database.exec("COMMIT");
+
+      const result = readOpenCodeRows(path, emptyState(), NOW);
+      const timestamps = result.records.map((record) => Date.parse(record.occurredAt));
+      const [oldestReturned, latestReturned] = timestamps.reduce(
+        ([minimum, maximum], value) => [Math.min(minimum, value), Math.max(maximum, value)] as const,
+        [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY] as const,
+      );
+
+      expect(result.truncated).toBe(true);
+      expect(result.records).toHaveLength(100_000);
+      expect(latestReturned).toBe(latestAt);
+      expect(oldestReturned).toBeGreaterThan(oldestAt);
+    });
+  });
+
+  it("reads bounded rows from a large database without loading the whole file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kuota-agent-sqlite-large-"));
+    const path = join(directory, "opencode.db");
+    let database: DatabaseSync | undefined;
+    try {
+      database = new DatabaseSync(path);
+      v2Schema(database);
+      database.close();
+      database = undefined;
+      await truncate(path, 513 * 1024 * 1024);
+
+      const result = readOpenCodeRows(path, emptyState(), NOW);
+
+      expect(result.schemaVersion).toBe("v2");
+      expect(result.records).toHaveLength(0);
+      expect(result.truncated).toBe(false);
+    } finally {
+      database?.close();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("rejects unsupported and missing databases with stable sanitized codes", async () => {

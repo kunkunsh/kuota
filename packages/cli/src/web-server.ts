@@ -93,6 +93,20 @@ function openBrowser(url: string): void {
   }
 }
 
+function hasTrustedOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  if (typeof origin !== "string" || origin === "null" || req.headers.host === undefined) return false;
+  try {
+    const originUrl = new URL(origin);
+    const requestUrl = new URL(`http://${req.headers.host}`);
+    const localHost = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(originUrl.hostname.toLowerCase());
+    return originUrl.protocol === "http:" && localHost && originUrl.origin === requestUrl.origin;
+  } catch {
+    return false;
+  }
+}
+
 export async function createWebServer(
   output: CliOutput = {
     writeStdout: (m) => process.stdout.write(`${m}\n`),
@@ -105,10 +119,11 @@ export async function createWebServer(
   let cachedEnvelope: { data: string; expiresAt: number } | null = null;
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    // Add CORS headers for local tooling and API calls
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    if (!hasTrustedOrigin(req)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "ORIGIN_NOT_ALLOWED" } }));
+      return;
+    }
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);

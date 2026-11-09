@@ -278,11 +278,23 @@ async function scanJsonlProvider(
   let invalidRecords = 0;
   let failures = discovery.failures;
   let successfulFiles = 0;
+  let expiredFilesSkipped = 0;
   let hasActive = false;
   let readFailure = false;
+  const retentionCutoff = now.getTime() - AGENT_USAGE_RETENTION_DAYS * DAY_MS;
 
   for (const path of discovery.files) {
     const sourceKey = stableSourceKey(provider, path);
+    const fileInfo = await stat(path).catch(() => null);
+    if (fileInfo === null) {
+      failures += 1;
+      readFailure = true;
+      continue;
+    }
+    if (fileInfo.mtimeMs < retentionCutoff) {
+      expiredFilesSkipped += 1;
+      continue;
+    }
     try {
       const scanned = await scanJsonlFile(provider, path, cursorsByKey.get(sourceKey), reader, now);
       records.push(...scanned.records);
@@ -297,7 +309,7 @@ async function scanJsonlProvider(
   }
 
   const checkedAt = now.toISOString();
-  const partial = discovery.truncated || invalidRecords > 0 || failures > 0;
+  const partial = discovery.truncated || invalidRecords > 0 || failures > 0 || expiredFilesSkipped > 0;
   const state: AgentUsageSourceStatus["state"] = !discovery.rootsAvailable && discovery.files.length === 0
     ? "unavailable"
     : failures > 0 && successfulFiles === 0
@@ -446,8 +458,9 @@ function disabledStatuses(): readonly AgentUsageSourceStatus[] {
   return AGENT_PROVIDER_IDS.map((provider) => sourceStatus(provider, "disabled", null, null));
 }
 
-function storeFailureStatuses(now: Date): readonly AgentUsageSourceStatus[] {
-  return AGENT_PROVIDER_IDS.map((provider) => sourceStatus(provider, "error", now.toISOString(), "STORE_ERROR"));
+function storeFailureStatuses(now: Date, hasPriorData: boolean): readonly AgentUsageSourceStatus[] {
+  const state: AgentUsageSourceStatus["state"] = hasPriorData ? "partial" : "error";
+  return AGENT_PROVIDER_IDS.map((provider) => sourceStatus(provider, state, now.toISOString(), "STORE_ERROR"));
 }
 
 /** Creates the sole lifecycle owner for local source scans and the sanitized archive. */
@@ -512,7 +525,17 @@ export function createAgentUsageService(options: AgentUsageServiceOptions): Agen
         });
         return buildSnapshot(archive, statuses, true, generatedAt);
       } catch {
-        return buildSnapshot(emptyAgentUsageArchive(generatedAt), storeFailureStatuses(generatedAt), true, generatedAt);
+        const previous = await store.load().catch(() => null);
+        if (previous !== null) {
+          const hasPriorData = previous.records.length > 0 || previous.cursors.length > 0;
+          return buildSnapshot(previous, storeFailureStatuses(generatedAt, hasPriorData), true, generatedAt);
+        }
+        return buildSnapshot(
+          emptyAgentUsageArchive(generatedAt),
+          storeFailureStatuses(generatedAt, false),
+          true,
+          generatedAt,
+        );
       }
     },
     clear: () => store.clear(),

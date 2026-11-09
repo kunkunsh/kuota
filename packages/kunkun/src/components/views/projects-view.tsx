@@ -10,6 +10,13 @@ import { Badge } from "../ui/badge.js";
 import { FolderGit2 } from "lucide-react";
 import type { AgentUsageShare, AgentUsageSnapshotV1 } from "@kuota/core";
 
+const PROVIDER_LABELS = {
+  codex: "Codex",
+  claude: "Claude Code",
+  copilot: "GitHub Copilot",
+  opencode: "OpenCode",
+} as const;
+
 export interface ProjectsViewProps {
   readonly agentUsage?: AgentUsageSnapshotV1 | null;
   readonly agentUsageEnabled?: boolean;
@@ -98,8 +105,8 @@ export function ProjectsView({
   onAgentUsageClear,
 }: ProjectsViewProps) {
   React.useEffect(() => {
-    if (agentUsageEnabled && agentUsage === null) void onAgentUsageRefresh?.();
-  }, [agentUsageEnabled, agentUsage, onAgentUsageRefresh]);
+    if (agentUsageEnabled) void onAgentUsageRefresh?.();
+  }, [agentUsageEnabled, onAgentUsageRefresh]);
 
   if (!agentUsageEnabled) {
     return <div className="flex flex-col gap-3">{errorNotice(agentUsageError)}{disabledContent(onAgentUsageEnable)}</div>;
@@ -130,6 +137,9 @@ export function ProjectsView({
 
   const projects = [...agentUsage.periods.month.projects].sort((left, right) => tokenTotal(right) - tokenTotal(left));
   const activity = buildAgentActivityTerrain(agentUsage);
+  const sourceIssues = agentUsage.sources.filter((source) =>
+    source.state === "partial" || source.state === "error" || source.state === "unavailable",
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -165,6 +175,20 @@ export function ProjectsView({
       </div>
 
       {errorNotice(agentUsageError)}
+
+      {sourceIssues.length > 0 && (
+        <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+          <p className="font-medium">Some local source data is incomplete</p>
+          <ul className="mt-1 list-inside list-disc">
+            {sourceIssues.map((source) => (
+              <li key={source.provider}>
+                {PROVIDER_LABELS[source.provider]} · {source.state}
+                {source.errorCode === null ? "" : ` · ${source.errorCode}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="rounded-lg border border-slate-200 bg-slate-100 p-4 text-xs text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-300">
         <div className="font-semibold text-slate-900 dark:text-zinc-100">Privacy</div>

@@ -131,7 +131,7 @@ export type AgentUsageTotals = Schema.Schema.Type<typeof AgentUsageTotalsSchema>
 
 export const AgentUsageShareSchema = Schema.Struct({
   id: Schema.String.pipe(Schema.maxLength(260)),
-  name: Schema.String.pipe(Schema.maxLength(MAX_PROJECT_LENGTH)),
+  name: Schema.String.pipe(Schema.maxLength(MAX_MODEL_LENGTH)),
   provider: Schema.NullOr(AgentProviderIdSchema),
   sharePercent: SharePercentSchema,
   totals: AgentUsageTotalsSchema,
@@ -245,93 +245,76 @@ function dateStart(value: Date): Date {
   return new Date(value.getFullYear(), value.getMonth(), value.getDate());
 }
 
+type ShareAccumulator = Map<string, Omit<AgentUsageShare, "sharePercent">>;
+
+function addShare(
+  groups: ShareAccumulator,
+  key: string,
+  name: string,
+  provider: AgentProviderId | null,
+  record: AgentUsageRecord,
+): void {
+  const previous = groups.get(key);
+  groups.set(key, {
+    id: key,
+    name: previous?.name ?? name,
+    provider: previous?.provider ?? provider,
+    totals: addRecord(previous?.totals ?? emptyTotals(), record),
+  });
+}
+
+function finishShares(groups: ShareAccumulator, denominator: AgentUsageTotals): AgentUsageShare[] {
+  const denominatorTokens = TOKENS_PER_RECORD(denominator.tokens);
+  return [...groups.values()]
+    .map((share) => {
+      const tokens = TOKENS_PER_RECORD(share.totals.tokens);
+      return {
+        ...share,
+        sharePercent:
+          denominatorTokens > 0 ? Math.round((tokens / denominatorTokens) * 10_000) / 100 : 0,
+      };
+    })
+    .sort(
+      (left, right) =>
+        TOKENS_PER_RECORD(right.totals.tokens) - TOKENS_PER_RECORD(left.totals.tokens) ||
+        left.id.localeCompare(right.id),
+    );
+}
+
 function periodSummary(
   records: readonly AgentUsageRecord[],
   start: Date,
   end: Date,
-  nowMs: number,
 ): AgentPeriodSummary {
-  const fromMs = start.getTime();
-  const toMs = end.getTime();
-  const inPeriod = records.filter((record) => {
-    const occurredAt = Date.parse(record.occurredAt);
-    return occurredAt >= fromMs && occurredAt < toMs && occurredAt <= nowMs;
-  });
-  const totals = inPeriod.reduce(addRecord, emptyTotals());
+  let totals = emptyTotals();
+  const providers: ShareAccumulator = new Map();
+  const models: ShareAccumulator = new Map();
+  const projects: ShareAccumulator = new Map();
+
+  for (const record of records) {
+    totals = addRecord(totals, record);
+    addShare(providers, record.provider, record.provider, record.provider, record);
+    addShare(models, `${record.provider}:${record.model}`, record.model, record.provider, record);
+    if (record.project.length > 0) {
+      addShare(projects, record.project, record.project, null, record);
+    }
+  }
 
   return {
     fromAt: start.toISOString(),
     toAt: end.toISOString(),
     totals,
-    providers: shares(inPeriod, totals, (record) => record.provider, (record) => record.provider, recordId),
-    models: shares(
-      inPeriod,
-      totals,
-      (record) => `${record.provider}:${record.model}`,
-      (record) => record.model,
-      (record) => record.provider,
-    ),
-    projects: shares(
-      inPeriod.filter((record) => record.project.length > 0),
-      totals,
-      (record) => record.project,
-      (record) => record.project,
-      () => null,
-    ),
+    providers: finishShares(providers, totals),
+    models: finishShares(models, totals),
+    projects: finishShares(projects, totals),
   };
 }
 
-function recordId(record: AgentUsageRecord): AgentProviderId {
-  return record.provider;
-}
-
-function shares(
-  records: readonly AgentUsageRecord[],
-  denominator: AgentUsageTotals,
-  keyOf: (record: AgentUsageRecord) => string,
-  nameOf: (record: AgentUsageRecord) => string,
-  providerOf: (record: AgentUsageRecord) => AgentProviderId | null,
-): AgentUsageShare[] {
-  const groups = new Map<
-    string,
-    Omit<AgentUsageShare, "sharePercent">
-  >();
-  const denominatorTokens = TOKENS_PER_RECORD(denominator.tokens);
-  for (const record of records) {
-    const id = keyOf(record);
-    const previous = groups.get(id);
-    groups.set(id, {
-      id,
-      name: previous?.name ?? nameOf(record),
-      provider: previous?.provider ?? providerOf(record),
-      totals: addRecord(previous?.totals ?? emptyTotals(), record),
-    });
-  }
-
-  const result = [...groups.values()].map((share) => {
-    const tokens = TOKENS_PER_RECORD(share.totals.tokens);
-    return {
-      ...share,
-      sharePercent:
-        denominatorTokens > 0 ? Math.round((tokens / denominatorTokens) * 10_000) / 100 : 0,
-    };
-  });
-  return result.sort(
-    (left, right) =>
-      TOKENS_PER_RECORD(right.totals.tokens) - TOKENS_PER_RECORD(left.totals.tokens) ||
-      left.id.localeCompare(right.id),
-  );
-}
-
-function bucket(records: readonly AgentUsageRecord[], start: Date, end: Date, nowMs: number): AgentUsageBucket {
-  const fromMs = start.getTime();
-  const toMs = end.getTime();
+function bucket(records: readonly AgentUsageRecord[], start: Date, end: Date): AgentUsageBucket {
   let totals = emptyTotals();
   const providers: Partial<Record<AgentProviderId, AgentUsageTotals>> = {};
 
   for (const record of records) {
-    const occurredAt = Date.parse(record.occurredAt);
-    if (occurredAt < fromMs || occurredAt >= toMs || occurredAt > nowMs) continue;
     totals = addRecord(totals, record);
     const providerTotals = providers[record.provider] ?? emptyTotals();
     providers[record.provider] = addRecord(providerTotals, record);
@@ -351,25 +334,62 @@ export function summarizeAgentUsage(
   const weekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
   const monthStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
 
-  const days: AgentUsageBucket[] = [];
+  const dayStarts: Date[] = [];
+  const dayEnds: Date[] = [];
+  const dayIndexByKey = new Map<string, number>();
   for (let offset = 90; offset >= 0; offset -= 1) {
     const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
-    days.push(bucket(records, start, end, nowMs));
+    dayIndexByKey.set(`${start.getFullYear()}-${start.getMonth()}-${start.getDate()}`, dayStarts.length);
+    dayStarts.push(start);
+    dayEnds.push(end);
   }
 
-  const hours: AgentUsageBucket[] = [];
+  const hourStarts: Date[] = [];
+  const hourEnds: Date[] = [];
+  const hourIndexByStart = new Map<number, number>();
   for (let startMs = today.getTime(); startMs < tomorrow.getTime(); startMs += 3_600_000) {
     const start = new Date(startMs);
     const end = new Date(Math.min(startMs + 3_600_000, tomorrow.getTime()));
-    hours.push(bucket(records, start, end, nowMs));
+    hourIndexByStart.set(startMs, hourStarts.length);
+    hourStarts.push(start);
+    hourEnds.push(end);
   }
+
+  const dayRecords: AgentUsageRecord[][] = Array.from({ length: dayStarts.length }, () => []);
+  const hourRecords: AgentUsageRecord[][] = Array.from({ length: hourStarts.length }, () => []);
+  const todayRecords: AgentUsageRecord[] = [];
+  const weekRecords: AgentUsageRecord[] = [];
+  const monthRecords: AgentUsageRecord[] = [];
+  const todayStartMs = today.getTime();
+  const weekStartMs = weekStart.getTime();
+  const monthStartMs = monthStart.getTime();
+  const tomorrowMs = tomorrow.getTime();
+
+  for (const record of records) {
+    const occurredAt = Date.parse(record.occurredAt);
+    if (!Number.isFinite(occurredAt) || occurredAt > nowMs || occurredAt >= tomorrowMs) continue;
+    const date = new Date(occurredAt);
+    const dayIndex = dayIndexByKey.get(`${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`);
+    if (dayIndex !== undefined) dayRecords[dayIndex]?.push(record);
+    const hourStartMs = occurredAt - (
+      date.getMinutes() * 60_000 + date.getSeconds() * 1_000 + date.getMilliseconds()
+    );
+    const hourIndex = hourIndexByStart.get(hourStartMs);
+    if (hourIndex !== undefined) hourRecords[hourIndex]?.push(record);
+    if (occurredAt >= todayStartMs) todayRecords.push(record);
+    if (occurredAt >= weekStartMs) weekRecords.push(record);
+    if (occurredAt >= monthStartMs) monthRecords.push(record);
+  }
+
+  const days = dayStarts.map((start, index) => bucket(dayRecords[index] ?? [], start, dayEnds[index] ?? start));
+  const hours = hourStarts.map((start, index) => bucket(hourRecords[index] ?? [], start, hourEnds[index] ?? start));
 
   return {
     periods: {
-      today: periodSummary(records, today, tomorrow, nowMs),
-      week: periodSummary(records, weekStart, tomorrow, nowMs),
-      month: periodSummary(records, monthStart, tomorrow, nowMs),
+      today: periodSummary(todayRecords, today, tomorrow),
+      week: periodSummary(weekRecords, weekStart, tomorrow),
+      month: periodSummary(monthRecords, monthStart, tomorrow),
     },
     days,
     hours,

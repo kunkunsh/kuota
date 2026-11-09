@@ -23,8 +23,8 @@ import {
 
 export const AGENT_USAGE_RETENTION_DAYS = 91;
 const DAY_MS = 86_400_000;
-const DEFAULT_MAX_BYTES = 128 * 1024 * 1024;
-const MAX_RECORDS = 300_000;
+const DEFAULT_MAX_BYTES = 256 * 1024 * 1024;
+const MAX_RECORDS = 500_000;
 const MAX_CURSORS = 10_000;
 const MAX_MODEL_TOTALS = 256;
 const MAX_PENDING_IDS = 10_000;
@@ -177,6 +177,7 @@ function processIsRunning(pid: number): boolean {
 function normalizeArchive(
   candidate: AgentUsageArchiveV1,
   now: Date,
+  maxBytes: number,
 ): AgentUsageArchiveV1 {
   const raw = candidate as unknown;
   if (!isRecord(raw)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
@@ -192,6 +193,9 @@ function normalizeArchive(
     !Array.isArray(raw.cursors)
   ) {
     throw new AgentUsageStoreError("INVALID_ARCHIVE");
+  }
+  if (raw.records.length > MAX_RECORDS || raw.cursors.length > MAX_CURSORS) {
+    throw new AgentUsageStoreError("STATE_TOO_LARGE");
   }
   const updatedAt = Schema.decodeUnknownEither(AgentUsageTimestampSchema)(raw.updatedAt);
   if (Either.isLeft(updatedAt)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
@@ -223,6 +227,9 @@ function normalizeArchive(
     ),
     cursors: [...cursors.values()].sort((left, right) => left.sourceKey.localeCompare(right.sourceKey)),
   };
+  if (Buffer.byteLength(JSON.stringify(normalized), "utf8") > maxBytes) {
+    throw new AgentUsageStoreError("STATE_TOO_LARGE");
+  }
   const decoded = decodeArchive(normalized);
   if (Either.isLeft(decoded)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
   return decoded.right;
@@ -236,6 +243,7 @@ export function createAgentUsageStore(options: AgentUsageStoreOptions): AgentUsa
   const directory = options.directory;
   const archivePath = join(directory, "state.json");
   const lockPath = join(directory, ".lock");
+  const recoveryPath = join(directory, ".lock-recovery");
   const now = options.now ?? (() => new Date());
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   const staleLockMs = options.staleLockMs ?? 60_000;
@@ -265,17 +273,53 @@ export function createAgentUsageStore(options: AgentUsageStoreOptions): AgentUsa
     return decoded.right;
   }
 
-  async function removeStaleLock(): Promise<boolean> {
-    const lockInfo = await stat(lockPath).catch(() => null);
-    if (lockInfo === null || Date.now() - lockInfo.mtimeMs <= staleLockMs) return false;
-    const before = await readFile(lockPath, "utf8").catch(() => null);
-    if (before === null) return false;
+  async function removeStaleRecoveryGuard(): Promise<boolean> {
+    const recoveryInfo = await stat(recoveryPath).catch(() => null);
+    if (recoveryInfo === null || Date.now() - recoveryInfo.mtimeMs <= staleLockMs) return false;
 
+    const before = await readFile(recoveryPath, "utf8").catch(() => null);
+    if (before === null) return false;
     const [rawPid] = before.split(":", 1);
-    const pid = Number(rawPid);
-    if (processIsRunning(pid)) return false;
+    if (processIsRunning(Number(rawPid))) return false;
 
     try {
+      const currentInfo = await stat(recoveryPath);
+      const current = await readFile(recoveryPath, "utf8");
+      if (currentInfo.ino !== recoveryInfo.ino || current !== before) return false;
+      await rm(recoveryPath, { force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function removeStaleLock(): Promise<boolean> {
+    const recoveryToken = `${process.pid}:${randomUUID()}`;
+    let recoveryHandle: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      recoveryHandle = await open(recoveryPath, "wx", 0o600);
+      await recoveryHandle.writeFile(recoveryToken);
+      await recoveryHandle.sync();
+      await recoveryHandle.close();
+      recoveryHandle = undefined;
+    } catch (error) {
+      await recoveryHandle?.close().catch(() => undefined);
+      if (errorCode(error) !== "EEXIST") {
+        const current = await readFile(recoveryPath, "utf8").catch(() => null);
+        if (current === recoveryToken) await rm(recoveryPath, { force: true }).catch(() => undefined);
+      }
+      return false;
+    }
+
+    try {
+      const lockInfo = await stat(lockPath).catch(() => null);
+      if (lockInfo === null || Date.now() - lockInfo.mtimeMs <= staleLockMs) return false;
+      const before = await readFile(lockPath, "utf8").catch(() => null);
+      if (before === null) return false;
+
+      const [rawPid] = before.split(":", 1);
+      if (processIsRunning(Number(rawPid))) return false;
+
       const currentInfo = await stat(lockPath);
       const current = await readFile(lockPath, "utf8");
       if (currentInfo.ino !== lockInfo.ino || current !== before) return false;
@@ -283,6 +327,9 @@ export function createAgentUsageStore(options: AgentUsageStoreOptions): AgentUsa
       return true;
     } catch {
       return false;
+    } finally {
+      const current = await readFile(recoveryPath, "utf8").catch(() => null);
+      if (current === recoveryToken) await rm(recoveryPath, { force: true }).catch(() => undefined);
     }
   }
 
@@ -294,6 +341,15 @@ export function createAgentUsageStore(options: AgentUsageStoreOptions): AgentUsa
     const deadline = Date.now() + lockTimeoutMs;
     const token = randomUUID();
     for (;;) {
+      const recoveryInfo = await stat(recoveryPath).catch(() => null);
+      if (recoveryInfo !== null) {
+        await removeStaleRecoveryGuard();
+        if (await stat(recoveryPath).catch(() => null) !== null) {
+          if (Date.now() >= deadline) throw new AgentUsageStoreError("LOCK_TIMEOUT");
+          await delay(LOCK_RETRY_MS);
+          continue;
+        }
+      }
       let lock: Awaited<ReturnType<typeof open>> | undefined;
       try {
         lock = await open(lockPath, "wx", 0o600);
@@ -354,7 +410,7 @@ export function createAgentUsageStore(options: AgentUsageStoreOptions): AgentUsa
           const current = await readArchive();
           const candidate = await update(current);
           if (candidate === current) return current;
-          const normalized = normalizeArchive(candidate, now());
+          const normalized = normalizeArchive(candidate, now(), maxBytes);
           await writeArchive(normalized);
           return normalized;
         }),

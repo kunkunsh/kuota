@@ -63,5 +63,8 @@ describe("AgentUsageTrend", () => {
     expect(html).toContain("Codex");
     expect(html).toContain("Claude Code");
     expect(html).toContain("Total: 30 tokens");
+    expect(html).toContain('aria-label="today local agent usage details"');
+    expect(html).toContain("Codex: 15 tokens");
+    expect(html).toContain("Claude Code: 15 tokens");
   });
 });

@@ -112,4 +112,34 @@ describe("local agent usage HTTP routes", () => {
       });
     }
   });
+
+  it("rejects cross-origin agent reads and archive mutations", async () => {
+    const fake = fakeService();
+    const server = await createWebServer(recordingOutput().output, [], fake.service);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("Expected local TCP address");
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    try {
+      const read = await fetch(`${baseUrl}/api/agents`, {
+        headers: { Origin: "https://attacker.example" },
+      });
+      expect(read.status).toBe(403);
+      expect(read.headers.get("access-control-allow-origin")).toBeNull();
+      expect(fake.reads.count).toBe(0);
+
+      const clear = await fetch(`${baseUrl}/api/agents/clear`, {
+        method: "POST",
+        headers: { Origin: "https://attacker.example" },
+      });
+      expect(clear.status).toBe(403);
+      expect(clear.headers.get("access-control-allow-origin")).toBeNull();
+      expect(fake.clears.count).toBe(0);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
 });
