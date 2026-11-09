@@ -1,7 +1,12 @@
 import * as React from "react";
 import { ThemeProvider } from "./lib/theme.js";
 import { I18nProvider } from "./lib/i18n.js";
-import type { QuotaForecastV1, QuotaHistoryEventV1, QuotaSnapshot } from "@kuota/core";
+import type {
+  AgentUsageSnapshotV1,
+  QuotaForecastV1,
+  QuotaHistoryEventV1,
+  QuotaSnapshot,
+} from "@kuota/core";
 import { MenuBarPopoverView } from "./components/views/menu-bar-popover-view.js";
 import {
   createKuotaRouter,
@@ -35,6 +40,12 @@ export interface KuotaDashboardProps {
   now?: Date;
   onRefresh?: () => void | Promise<void>;
   isRefreshing?: boolean;
+  agentUsage?: AgentUsageSnapshotV1 | null;
+  agentUsageEnabled?: boolean;
+  agentUsageError?: string | null;
+  onAgentUsageRefresh?: () => void | Promise<void>;
+  onAgentUsageEnable?: () => void | Promise<void>;
+  onAgentUsageClear?: () => void | Promise<void>;
 }
 
 const DEFAULT_SNAPSHOTS: QuotaSnapshot[] = [
@@ -117,6 +128,12 @@ function KuotaDashboardInner({
   now = new Date(),
   onRefresh,
   isRefreshing,
+  agentUsage = null,
+  agentUsageEnabled = false,
+  agentUsageError = null,
+  onAgentUsageRefresh,
+  onAgentUsageEnable,
+  onAgentUsageClear,
 }: KuotaDashboardProps) {
   const resolvedEvents = events ?? historyEvents ?? [];
   const [selectedProvider, setSelectedProvider] = React.useState<string>("codex");
@@ -165,6 +182,12 @@ function KuotaDashboardInner({
       selectedProvider,
       setSelectedProvider,
       islandMode,
+      agentUsage,
+      agentUsageEnabled,
+      agentUsageError,
+      onAgentUsageRefresh,
+      onAgentUsageEnable,
+      onAgentUsageClear,
     }),
     [
       snapshots,
@@ -176,6 +199,12 @@ function KuotaDashboardInner({
       handleRefresh,
       selectedProvider,
       islandMode,
+      agentUsage,
+      agentUsageEnabled,
+      agentUsageError,
+      onAgentUsageRefresh,
+      onAgentUsageEnable,
+      onAgentUsageClear,
     ],
   );
 

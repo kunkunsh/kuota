@@ -1,6 +1,11 @@
 import { Either, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { AgentUsageRecordSchema, summarizeAgentUsage } from "./agent-usage.js";
+import {
+  AGENT_PROVIDER_IDS,
+  AgentUsageRecordSchema,
+  decodeAgentUsageSnapshotV1,
+  summarizeAgentUsage,
+} from "./agent-usage.js";
 
 const decodeRecord = Schema.decodeUnknownEither(AgentUsageRecordSchema, {
   onExcessProperty: "error",
@@ -83,5 +88,38 @@ describe("summarizeAgentUsage", () => {
     expect(totals.estimatedUsd).toBeNull();
     expect(totals.reportedUsd).toBeNull();
     expect(totals.recordCount).toBe(1);
+  });
+});
+
+describe("decodeAgentUsageSnapshotV1", () => {
+  const now = new Date("2026-11-08T12:00:00.000Z");
+
+  function snapshot() {
+    const summary = summarizeAgentUsage([], now);
+    return {
+      schemaVersion: 1,
+      generatedAt: now.toISOString(),
+      trackingEnabled: true,
+      sources: AGENT_PROVIDER_IDS.map((provider) => ({
+        provider,
+        state: "empty",
+        checkedAt: now.toISOString(),
+        errorCode: null,
+        invalidRecords: 0,
+      })),
+      live: [],
+      periods: summary.periods,
+      days: summary.days,
+      hours: summary.hours,
+      historyFrom: null,
+    };
+  }
+
+  it("accepts the versioned normalized snapshot contract", () => {
+    expect(decodeAgentUsageSnapshotV1(snapshot())._tag).toBe("Right");
+  });
+
+  it("rejects unknown fields at the IPC boundary", () => {
+    expect(decodeAgentUsageSnapshotV1({ ...snapshot(), prompt: "private text" })._tag).toBe("Left");
   });
 });

@@ -11,11 +11,18 @@ import {
   computeTrayTitle,
   detectQuotaAlertEvents,
   getProviderMeta,
+  type AgentUsageSnapshotV1,
   type MenuBarDisplayMode,
   type QuotaSnapshot,
   type QuotaForecastV1,
   type QuotaHistoryEventV1,
 } from "@kuota/core";
+import {
+  clearAgentUsageArchive,
+  loadAgentUsageEnabled,
+  loadAgentUsageSnapshot,
+  saveAgentUsageEnabled,
+} from "./agent-usage-client.js";
 
 // Offline fallback fixture data matching clean schema
 const mockSnapshots: QuotaSnapshot[] = [
@@ -194,7 +201,85 @@ function DevApp() {
   const [historyEvents, setHistoryEvents] = React.useState<QuotaHistoryEventV1[]>([]);
   const [forecasts, setForecasts] = React.useState<QuotaForecastV1[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [agentUsage, setAgentUsage] = React.useState<AgentUsageSnapshotV1 | null>(null);
+  const [agentUsageEnabled, setAgentUsageEnabled] = React.useState(false);
+  const [agentUsageError, setAgentUsageError] = React.useState<string | null>(null);
+  const agentUsageRefreshInFlight = React.useRef(false);
+  const agentUsageRequestVersion = React.useRef(0);
+  const agentUsagePreferenceVersion = React.useRef(0);
   const prevSnapshotsRef = React.useRef<QuotaSnapshot[]>([]);
+
+  React.useEffect(() => {
+    let active = true;
+    const preferenceVersion = agentUsagePreferenceVersion.current;
+    void loadAgentUsageEnabled()
+      .then((enabled) => {
+        if (active && preferenceVersion === agentUsagePreferenceVersion.current) {
+          setAgentUsageEnabled(enabled);
+        }
+      })
+      .catch(() => {
+        if (active && preferenceVersion === agentUsagePreferenceVersion.current) {
+          setAgentUsageError("Could not read the local tracking preference. Tracking stays off.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshAgentUsage = React.useCallback(async () => {
+    if (!agentUsageEnabled || agentUsageRefreshInFlight.current) return;
+    agentUsageRefreshInFlight.current = true;
+    const requestVersion = agentUsageRequestVersion.current;
+    try {
+      const snapshot = await loadAgentUsageSnapshot();
+      if (requestVersion === agentUsageRequestVersion.current) {
+        setAgentUsage(snapshot);
+        setAgentUsageError(null);
+      }
+    } catch {
+      if (requestVersion === agentUsageRequestVersion.current) {
+        setAgentUsage(null);
+        setAgentUsageError("Could not load local agent usage. Try refreshing.");
+      }
+    } finally {
+      agentUsageRefreshInFlight.current = false;
+    }
+  }, [agentUsageEnabled]);
+
+  const enableAgentUsage = React.useCallback(async () => {
+    agentUsagePreferenceVersion.current += 1;
+    try {
+      await saveAgentUsageEnabled(true);
+      agentUsageRequestVersion.current += 1;
+      setAgentUsage(null);
+      setAgentUsageError(null);
+      setAgentUsageEnabled(true);
+    } catch {
+      setAgentUsageError("Could not enable local agent tracking. Check local config and try again.");
+    }
+  }, []);
+
+  const clearAgentUsage = React.useCallback(async () => {
+    agentUsagePreferenceVersion.current += 1;
+    try {
+      await saveAgentUsageEnabled(false);
+    } catch {
+      setAgentUsageError("Could not pause local agent tracking. Saved data was left untouched.");
+      return;
+    }
+
+    agentUsageRequestVersion.current += 1;
+    setAgentUsageEnabled(false);
+    setAgentUsage(null);
+    try {
+      await clearAgentUsageArchive();
+      setAgentUsageError(null);
+    } catch {
+      setAgentUsageError("Tracking is paused, but saved local agent data could not be cleared.");
+    }
+  }, []);
 
   React.useEffect(() => {
     if (
@@ -320,6 +405,12 @@ function DevApp() {
       events={historyEvents}
       isRefreshing={loading}
       onRefresh={() => fetchLiveStatus(true)}
+      agentUsage={agentUsage}
+      agentUsageEnabled={agentUsageEnabled}
+      agentUsageError={agentUsageError}
+      onAgentUsageRefresh={refreshAgentUsage}
+      onAgentUsageEnable={enableAgentUsage}
+      onAgentUsageClear={clearAgentUsage}
     />
   );
 }

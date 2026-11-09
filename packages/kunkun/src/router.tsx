@@ -26,7 +26,12 @@ import {
   AppWindow,
   RefreshCw,
 } from "lucide-react";
-import type { QuotaForecastV1, QuotaHistoryEventV1, QuotaSnapshot } from "@kuota/core";
+import type {
+  AgentUsageSnapshotV1,
+  QuotaForecastV1,
+  QuotaHistoryEventV1,
+  QuotaSnapshot,
+} from "@kuota/core";
 import { OverviewView } from "./components/views/overview-view.js";
 import { HistoryView } from "./components/views/history-view.js";
 import { ProviderDetailView } from "./components/views/provider-detail-view.js";
@@ -68,6 +73,12 @@ export interface KuotaRouterContext {
   selectedProvider: string;
   setSelectedProvider: (id: string) => void;
   islandMode?: "launcher" | "island";
+  agentUsage?: AgentUsageSnapshotV1 | null;
+  agentUsageEnabled?: boolean;
+  agentUsageError?: string | null;
+  onAgentUsageRefresh?: () => void | Promise<void>;
+  onAgentUsageEnable?: () => void | Promise<void>;
+  onAgentUsageClear?: () => void | Promise<void>;
 }
 
 // 1. Root Route
@@ -91,6 +102,9 @@ export function useKuotaRouterContext(): KuotaRouterContext {
       isRefreshing: false,
       selectedProvider: "codex",
       setSelectedProvider: () => {},
+      agentUsage: null,
+      agentUsageEnabled: false,
+      agentUsageError: null,
     }
   );
 }
@@ -379,13 +393,38 @@ const connectionsRoute = createRoute({
 const usageRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: "/usage",
-  component: () => <UsageView />,
+  component: function UsageRouteComponent() {
+    const ctx = useKuotaRouterContext();
+    return (
+      <UsageView
+        agentUsage={ctx.agentUsage}
+        agentUsageEnabled={ctx.agentUsageEnabled}
+        agentUsageError={ctx.agentUsageError}
+        onAgentUsageRefresh={ctx.onAgentUsageRefresh}
+        onAgentUsageEnable={ctx.onAgentUsageEnable}
+        onAgentUsageClear={ctx.onAgentUsageClear}
+        now={ctx.now}
+      />
+    );
+  },
 });
 
 const projectsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: "/projects",
-  component: () => <ProjectsView />,
+  component: function ProjectsRouteComponent() {
+    const ctx = useKuotaRouterContext();
+    return (
+      <ProjectsView
+        agentUsage={ctx.agentUsage}
+        agentUsageEnabled={ctx.agentUsageEnabled}
+        agentUsageError={ctx.agentUsageError}
+        onAgentUsageRefresh={ctx.onAgentUsageRefresh}
+        onAgentUsageEnable={ctx.onAgentUsageEnable}
+        onAgentUsageClear={ctx.onAgentUsageClear}
+      />
+    );
+  },
 });
 
 const benchmarksRoute = createRoute({
@@ -498,6 +537,9 @@ export function createKuotaRouter(initialPath?: string) {
       isRefreshing: false,
       selectedProvider: "codex",
       setSelectedProvider: () => {},
+      agentUsage: null,
+      agentUsageEnabled: false,
+      agentUsageError: null,
     },
   });
 }

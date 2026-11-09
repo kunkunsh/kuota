@@ -7,7 +7,10 @@ export interface ModelUsageItem {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  estimatedUsd: number;
+  estimatedUsd: number | null;
+  reportedUsd: number | null;
+  unpricedRecords: number;
+  sharePercent: number;
 }
 
 export function TokenBarChart({
@@ -26,20 +29,30 @@ export function TokenBarChart({
 
   return (
     <div className={cn("flex flex-col space-y-3 w-full text-xs", className)}>
+      {items.length === 0 && (
+        <p className="py-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+          No model usage recorded for this period
+        </p>
+      )}
       {items.map((item) => {
         const total =
           item.inputTokens + item.outputTokens + item.cacheReadTokens + item.cacheWriteTokens;
         const inPct = (item.inputTokens / maxTokens) * 100;
         const outPct = (item.outputTokens / maxTokens) * 100;
         const cachePct = ((item.cacheReadTokens + item.cacheWriteTokens) / maxTokens) * 100;
+        const costLabels = [
+          item.estimatedUsd === null ? null : `API estimate $${item.estimatedUsd.toFixed(2)}`,
+          item.reportedUsd === null ? null : `Provider reported $${item.reportedUsd.toFixed(2)}`,
+          item.unpricedRecords === 0 ? null : `Cost unavailable: ${item.unpricedRecords} unpriced`,
+        ].filter((label): label is string => label !== null);
+        const costLabel = costLabels.length > 0 ? costLabels.join(" · ") : "No cost data";
 
         return (
           <div key={item.model} className="flex flex-col space-y-1">
             <div className="flex items-center justify-between text-zinc-300">
               <span className="font-medium text-zinc-100">{item.model}</span>
               <span className="text-[11px] text-zinc-400">
-                {(total / 1000).toFixed(1)}k tokens · ~${item.estimatedUsd.toFixed(2)}{" "}
-                <span className="text-[10px] text-zinc-500">(est)</span>
+                {total.toLocaleString()} tokens · {item.sharePercent.toFixed(1)}% · {costLabel}
               </span>
             </div>
 

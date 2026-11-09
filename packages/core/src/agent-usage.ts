@@ -195,6 +195,12 @@ export const AgentUsageSnapshotV1Schema = Schema.Struct({
 });
 export type AgentUsageSnapshotV1 = Schema.Schema.Type<typeof AgentUsageSnapshotV1Schema>;
 
+/** Strict decoder shared by the HTTP and desktop IPC snapshot boundaries. */
+export const decodeAgentUsageSnapshotV1 = Schema.decodeUnknownEither(
+  AgentUsageSnapshotV1Schema,
+  { onExcessProperty: "error" },
+);
+
 const TOKENS_PER_RECORD = (tokens: AgentTokens): number =>
   tokens.input + tokens.cacheWrite + tokens.cacheRead + tokens.output;
 

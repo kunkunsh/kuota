@@ -1,70 +1,223 @@
+/**
+ * Shows project-level local agent usage and activity from the shared snapshot.
+ * Only sanitized basenames are rendered; no path or conversation data is exposed.
+ */
 import * as React from "react";
+import { RefreshCw } from "lucide-react";
+import { ActivityTerrain, type ActivityTerrainDataPoint } from "../charts/activity-terrain.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
 import { Badge } from "../ui/badge.js";
 import { FolderGit2 } from "lucide-react";
+import type { AgentUsageShare, AgentUsageSnapshotV1 } from "@kuota/core";
 
-export function ProjectsView() {
+export interface ProjectsViewProps {
+  readonly agentUsage?: AgentUsageSnapshotV1 | null;
+  readonly agentUsageEnabled?: boolean;
+  readonly agentUsageError?: string | null;
+  readonly onAgentUsageRefresh?: () => void | Promise<void>;
+  readonly onAgentUsageEnable?: () => void | Promise<void>;
+  readonly onAgentUsageClear?: () => void | Promise<void>;
+}
+
+function tokenTotal(share: AgentUsageShare): number {
+  return share.totals.tokens.input +
+    share.totals.tokens.cacheRead +
+    share.totals.tokens.cacheWrite +
+    share.totals.tokens.output;
+}
+
+function projectCostLabel(share: AgentUsageShare): string {
+  const labels = [
+    share.totals.estimatedUsd === null ? null : `API estimate $${share.totals.estimatedUsd.toFixed(2)}`,
+    share.totals.reportedUsd === null ? null : `Provider reported $${share.totals.reportedUsd.toFixed(2)}`,
+  ].filter((label): label is string => label !== null);
+  if (share.totals.unpricedRecords > 0) labels.push(`Cost unavailable: ${share.totals.unpricedRecords} unpriced`);
+  return labels.length > 0 ? labels.join(" · ") : "No cost data";
+}
+
+export function buildAgentActivityTerrain(snapshot: AgentUsageSnapshotV1): readonly ActivityTerrainDataPoint[] {
+  const days = snapshot.days.slice(-91);
+  const amounts = days.map((bucket) =>
+    bucket.totals.tokens.input +
+    bucket.totals.tokens.cacheRead +
+    bucket.totals.tokens.cacheWrite +
+    bucket.totals.tokens.output,
+  );
+  const max = Math.max(1, ...amounts);
+  return days.map((bucket, index) => {
+    const date = new Date(bucket.startAt);
+    const amount = amounts[index] ?? 0;
+    return {
+      col: Math.floor(index / 7),
+      row: date.getDay(),
+      value: amount === 0 ? 0 : Math.max(18, Math.round((amount / max) * 100)),
+      count: bucket.totals.recordCount,
+      label: `${date.toLocaleDateString()}: ${amount.toLocaleString()} tokens`,
+    };
+  });
+}
+
+function disabledContent(onEnable: ProjectsViewProps["onAgentUsageEnable"]) {
   return (
-    <div className="flex flex-col space-y-6">
-      <div className="flex flex-col space-y-1">
-        <div className="flex items-center space-x-2">
-          <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
-            Projects & Activity
-          </h2>
-          <Badge
-            variant="outline"
-            className="text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800"
-          >
-            Opt-in Beta
-          </Badge>
-        </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>Local project usage is off</CardTitle>
+        <CardDescription>Opt in to see usage grouped by sanitized project name.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
         <p className="text-xs text-slate-500 dark:text-zinc-400">
-          Correlate local AI tool consumption with workspace activity without exposing paths or
-          code.
+          Kuota keeps token counts and project basenames locally. Absolute paths and prompt or tool content are not stored.
         </p>
+        <button
+          type="button"
+          aria-label="Enable local agent tracking"
+          onClick={() => void onEnable?.()}
+          className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 motion-reduce:transition-none"
+        >
+          Enable local agent tracking
+        </button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function errorNotice(error: string | null | undefined) {
+  return error ? (
+    <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+      {error}
+    </p>
+  ) : null;
+}
+
+export function ProjectsView({
+  agentUsage = null,
+  agentUsageEnabled = false,
+  agentUsageError = null,
+  onAgentUsageRefresh,
+  onAgentUsageEnable,
+  onAgentUsageClear,
+}: ProjectsViewProps) {
+  React.useEffect(() => {
+    if (agentUsageEnabled && agentUsage === null) void onAgentUsageRefresh?.();
+  }, [agentUsageEnabled, agentUsage, onAgentUsageRefresh]);
+
+  if (!agentUsageEnabled) {
+    return <div className="flex flex-col gap-3">{errorNotice(agentUsageError)}{disabledContent(onAgentUsageEnable)}</div>;
+  }
+  if (agentUsage === null) {
+    return (
+      <div className="flex flex-col gap-3">
+        {errorNotice(agentUsageError)}
+        <Card>
+          <CardHeader>
+            <CardTitle>Project snapshot unavailable</CardTitle>
+            <CardDescription>Refresh the local agent usage snapshot to load project shares.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <button
+              type="button"
+              aria-label="Refresh project usage"
+              onClick={() => void onAgentUsageRefresh?.()}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs dark:border-zinc-700"
+            >
+              Refresh
+            </button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const projects = [...agentUsage.periods.month.projects].sort((left, right) => tokenTotal(right) - tokenTotal(left));
+  const activity = buildAgentActivityTerrain(agentUsage);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
+            Projects &amp; Activity
+          </h2>
+          <Badge variant="outline">Local usage</Badge>
+        </div>
+        <div className="flex items-center gap-2">
+          {onAgentUsageRefresh !== undefined && (
+            <button
+              type="button"
+              aria-label="Refresh local agent usage"
+              onClick={() => void onAgentUsageRefresh()}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 motion-reduce:transition-none"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+            </button>
+          )}
+          {onAgentUsageClear !== undefined && (
+            <button
+              type="button"
+              aria-label="Clear saved agent usage and pause tracking"
+              onClick={() => void onAgentUsageClear()}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 motion-reduce:transition-none"
+            >
+              Clear local data
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900/40 p-4 space-y-2 text-xs text-slate-700 dark:text-zinc-300">
-        <div className="font-semibold text-slate-900 dark:text-zinc-100">Privacy Guarantee</div>
-        <p className="text-slate-500 dark:text-zinc-400">
-          Project paths, repository names, and prompt contents remain strictly on this Mac. Activity
-          analysis is computed locally and never uploaded to any remote telemetry pool.
+      {errorNotice(agentUsageError)}
+
+      <div className="rounded-lg border border-slate-200 bg-slate-100 p-4 text-xs text-slate-700 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-300">
+        <div className="font-semibold text-slate-900 dark:text-zinc-100">Privacy</div>
+        <p className="mt-1 text-slate-500 dark:text-zinc-400">
+          Only sanitized project basenames and hashed session IDs are stored locally for 91 days. Absolute paths,
+          prompts, replies, and tool content are not stored or uploaded.
+        </p>
+        <p className="mt-1 text-slate-500 dark:text-zinc-400">
+          API-equivalent estimates use public API rates and do not represent subscription bills. Provider-reported costs are separate.
         </p>
       </div>
 
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-            Local Workspace Allocation
+            Project usage · last 30 days · 91-day local history
           </CardTitle>
           <CardDescription className="text-slate-500 dark:text-zinc-400">
-            Estimated quota share by local repository
+            Ranked by locally observed token volume
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-center justify-between text-xs py-2 border-b border-slate-200 dark:border-zinc-800">
-            <div className="flex items-center space-x-2">
-              <FolderGit2 className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-              <span className="font-mono text-slate-900 dark:text-zinc-200">kuota</span>
-            </div>
-            <span className="text-slate-500 dark:text-zinc-400">48% of cycle consumption</span>
-          </div>
-          <div className="flex items-center justify-between text-xs py-2 border-b border-slate-200 dark:border-zinc-800">
-            <div className="flex items-center space-x-2">
-              <FolderGit2 className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400" />
-              <span className="font-mono text-slate-900 dark:text-zinc-200">kunkun</span>
-            </div>
-            <span className="text-slate-500 dark:text-zinc-400">32% of cycle consumption</span>
-          </div>
-          <div className="flex items-center justify-between text-xs py-2">
-            <div className="flex items-center space-x-2">
-              <FolderGit2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500" />
-              <span className="font-mono text-slate-900 dark:text-zinc-200">other projects</span>
-            </div>
-            <span className="text-slate-500 dark:text-zinc-400">20% of cycle consumption</span>
-          </div>
+        <CardContent className="space-y-2">
+          {projects.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+              No project usage recorded for this period
+            </p>
+          ) : (
+            projects.map((project) => (
+              <div
+                key={project.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 py-3 last:border-0 dark:border-zinc-800"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <FolderGit2 className="h-4 w-4 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
+                  <span className="truncate font-mono text-xs text-slate-900 dark:text-zinc-200">{project.name || "Unknown project"}</span>
+                </div>
+                <div className="text-right text-xs text-slate-500 dark:text-zinc-400">
+                  <div>{tokenTotal(project).toLocaleString()} tokens · {project.sharePercent.toFixed(1)}%</div>
+                  <div className="text-[11px]">{projectCostLabel(project)}</div>
+                </div>
+              </div>
+            ))
+          )}
         </CardContent>
       </Card>
+
+      <ActivityTerrain
+        title="Agent activity · 13 weeks"
+        subtitle="Local token activity by week and weekday"
+        data={activity}
+        cols={13}
+        rows={7}
+      />
     </div>
   );
 }
