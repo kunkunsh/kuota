@@ -100,6 +100,79 @@ describe("Kuota Effect CLI", () => {
     expect(sink.stderr[0]).not.toContain("Unable to execute command");
   });
 
+  it("computes aggregate quota via `kuota aggregate --json`", async () => {
+    const sink = recordingOutput();
+    const nowMs = Date.now();
+    const providers: QuotaProvider[] = [
+      {
+        id: "claude",
+        label: "Claude Code",
+        billingModel: "subscription",
+        read: () =>
+          Effect.succeed({
+            provider: "claude",
+            status: "ok",
+            fetchedAt: new Date(nowMs).toISOString(),
+            source: "fixture",
+            billingModel: "subscription",
+            planType: "Max 20x",
+            windows: [
+              {
+                windowId: "weekly.all",
+                usedPercent: 83,
+                remainingPercent: 17,
+                resetAt: new Date(nowMs + 87 * 3_600_000).toISOString(),
+                windowSeconds: 604_800,
+                durationSource: "catalog",
+                cadence: "weekly",
+                scope: "all",
+              },
+            ],
+            errorCode: null,
+          }),
+      },
+      {
+        id: "codex",
+        label: "OpenAI Codex",
+        billingModel: "subscription",
+        read: () =>
+          Effect.succeed({
+            provider: "codex",
+            status: "ok",
+            fetchedAt: new Date(nowMs).toISOString(),
+            source: "fixture",
+            billingModel: "subscription",
+            planType: "pro",
+            windows: [
+              {
+                windowId: "secondary",
+                usedPercent: 100,
+                remainingPercent: 0,
+                resetAt: new Date(nowMs + 193 * 60_000).toISOString(),
+                windowSeconds: 604_800,
+                durationSource: "provider",
+                cadence: "weekly",
+                scope: "all",
+              },
+            ],
+            errorCode: null,
+          }),
+      },
+    ];
+
+    const code = await runCli(
+      ["aggregate", "--providers", "claude,codex", "--weight", "price", "--json"],
+      sink.output,
+      providers,
+    );
+    expect(code).toBe(0);
+    const parsed = JSON.parse(sink.stdout[0]!);
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.aggregate.members).toHaveLength(2);
+    expect(parsed.aggregate.remaining).toBeCloseTo(0.085, 2);
+    expect(parsed.aggregate.worst).toMatchObject({ providerId: "codex", kind: "exhausted" });
+  });
+
   it("shows helpful guidance when run with no args in non-TTY environment", async () => {
     const sink = recordingOutput();
     const originalIsTTY = process.stdout.isTTY;

@@ -1,4 +1,9 @@
-import { normalizeWindow, type QuotaSnapshot, type QuotaWindow } from "@kuota/core";
+import {
+  normalizeWindow,
+  type QuotaSnapshot,
+  type QuotaWindow,
+  type WindowCadence,
+} from "@kuota/core";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -6,10 +11,20 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function cadenceFromMinutes(mins: number): WindowCadence {
+  if (mins <= 720) return "session";
+  if (mins <= 1440) return "daily";
+  if (mins <= 10_080) return "weekly";
+  if (mins <= 46_080) return "monthly";
+  return "other";
+}
+
 /** Parses only the non-sensitive subset of the Codex app-server v2 quota response. */
 export function parseCodexRateLimits(raw: unknown, fetchedAt = new Date()): QuotaSnapshot {
   const response = asRecord(raw);
-  const limits = asRecord(response?.rateLimits);
+  const byLimitId = asRecord(response?.rateLimitsByLimitId);
+  const codexBucket = asRecord(byLimitId?.codex);
+  const limits = codexBucket ?? asRecord(response?.rateLimits);
   const common = {
     provider: "codex" as const,
     source: "codex-app-server",
@@ -39,7 +54,23 @@ export function parseCodexRateLimits(raw: unknown, fetchedAt = new Date()): Quot
       typeof reset === "number" && Number.isFinite(reset) && reset >= 0
         ? new Date(reset * 1000).toISOString()
         : null;
-    windows.push(normalizeWindow({ windowId, usedPercent, resetAt }));
+    const mins = window.windowDurationMins;
+    const hasDuration = typeof mins === "number" && Number.isFinite(mins) && mins > 0;
+    windows.push(
+      normalizeWindow({
+        windowId,
+        usedPercent,
+        resetAt,
+        ...(hasDuration
+          ? {
+              windowSeconds: Math.round(mins * 60),
+              durationSource: "provider",
+              cadence: cadenceFromMinutes(mins),
+              scope: "all",
+            }
+          : {}),
+      }),
+    );
   }
 
   const blocked = response?.ordinaryUsageAllowed === false;

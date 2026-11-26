@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
 
 export type CodexTransportErrorCode = "BINARY_NOT_FOUND" | "TIMEOUT" | "PROTOCOL_ERROR";
 
@@ -22,6 +24,23 @@ export interface CodexRpcOptions {
   timeoutMs?: number;
 }
 
+function augmentedPosixPath(basePath: string | undefined): string {
+  const existing = (basePath ?? "").split(delimiter).filter(Boolean);
+  if (process.platform === "win32") return existing.join(delimiter);
+  const home = homedir();
+  const extras = [
+    join(home, ".local", "bin"),
+    "/opt/homebrew/bin",
+    "/opt/homebrew/sbin",
+    "/usr/local/bin",
+  ];
+  const merged = [...existing];
+  for (const dir of extras) {
+    if (!merged.includes(dir)) merged.push(dir);
+  }
+  return merged.join(delimiter);
+}
+
 /** One bounded RPC session. Never spawns a bare Codex TUI and never prints raw output. */
 export function requestCodexRateLimits(options: CodexRpcOptions = {}): Promise<unknown> {
   const binary = options.binary ?? "codex";
@@ -29,7 +48,12 @@ export function requestCodexRateLimits(options: CodexRpcOptions = {}): Promise<u
   const timeoutMs = Math.max(100, Math.min(options.timeoutMs ?? 15_000, 60_000));
 
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, [...args], { stdio: ["pipe", "pipe", "pipe"], shell: false });
+    const env = { ...process.env, PATH: augmentedPosixPath(process.env.PATH) };
+    const child = spawn(binary, [...args], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+      shell: false,
+    });
     let settled = false;
     let phase: "initializing" | "reading" = "initializing";
     let buffer = "";

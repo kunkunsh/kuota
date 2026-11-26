@@ -1,8 +1,11 @@
 import type { QuotaSnapshot } from "./types.js";
 import { getProviderMeta } from "./catalog.js";
+import { createDefaultPortfolio } from "./portfolio.js";
+import { aggregateQuota } from "./metrics/aggregate.js";
 
 export type MenuBarDisplayMode =
   | "icon_only"
+  | "aggregate"
   | "frontmost_app"
   | "primary_percent"
   | "lowest_quota"
@@ -21,9 +24,20 @@ export function computeTrayTitle(
   snapshots: readonly QuotaSnapshot[],
   mode: MenuBarDisplayMode = "icon_only",
   frontmostProvider?: string | null,
+  now: Date = new Date(),
 ): string {
   if (mode === "icon_only") {
     return "";
+  }
+
+  if (mode === "aggregate") {
+    const portfolio = createDefaultPortfolio(snapshots);
+    const agg = aggregateQuota(snapshots, portfolio, now);
+    if (agg.status === "insufficient" || agg.members.length === 0) {
+      return "";
+    }
+    const pct = Math.round(agg.remaining * 100);
+    return agg.approximate ? `≈${pct}%` : `${pct}%`;
   }
 
   const active = snapshots.filter((s) => s.status === "ok");
@@ -34,8 +48,8 @@ export function computeTrayTitle(
   if (mode === "frontmost_app") {
     if (frontmostProvider) {
       const matched = active.find((s) => s.provider === frontmostProvider);
-      if (matched && matched.windows.length > 0 && matched.windows[0].remainingPercent != null) {
-        return `${matched.windows[0].remainingPercent.toFixed(0)}%`;
+      if (matched && matched.windows.length > 0 && matched.windows[0]!.remainingPercent != null) {
+        return `${matched.windows[0]!.remainingPercent.toFixed(0)}%`;
       }
     }
     return "";
@@ -55,7 +69,7 @@ export function computeTrayTitle(
     }
 
     if (minSnap && Number.isFinite(minRem)) {
-      const prefix = minRem <= 15 ? "⚠️ " : "";
+      const prefix = minRem <= 15 ? "! " : "";
       return `${prefix}${minRem.toFixed(0)}%`;
     }
   }
@@ -194,7 +208,7 @@ export function formatPromptString(
     return isExhausted ? `[${name}: EXHAUSTED]` : `[${name}: ${val}]`;
   }
   if (format === "starship") {
-    return isExhausted ? `󰚩 ⚠️ 0%` : `󰚩 ${val}`;
+    return isExhausted ? `󰚩 ! 0%` : `󰚩 ${val}`;
   }
-  return isExhausted ? `⚠️ ${val}` : val;
+  return isExhausted ? `! ${val}` : val;
 }

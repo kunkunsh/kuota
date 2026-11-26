@@ -1,9 +1,15 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 import { Effect } from "effect";
-import { makeUnavailableSnapshot, normalizeWindow, type QuotaSnapshot } from "@kuota/core";
+import {
+  makeUnavailableSnapshot,
+  normalizeWindow,
+  type DurationSource,
+  type QuotaSnapshot,
+  type WindowCadence,
+} from "@kuota/core";
 
 interface JsonRecord {
   [key: string]: unknown;
@@ -31,8 +37,52 @@ function groupId(value: string): string {
   return slug(value);
 }
 
+function groupLabel(family: string, rawName: string): string {
+  if (family === "gemini") return "Gemini";
+  if (family === "claude-gpt") return "Claude + GPT";
+  return rawName;
+}
+
 function validFraction(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+function mapBucketWindow(rawWindow: string): {
+  windowSeconds: number | null;
+  durationSource: DurationSource;
+  cadence: WindowCadence;
+} {
+  const w = rawWindow.trim().toLowerCase();
+  if (w === "5h" || w === "five_hour" || w === "five-hour" || w === "5_hours" || w === "session") {
+    return { windowSeconds: 5 * 3600, durationSource: "catalog", cadence: "session" };
+  }
+  if (w === "daily" || w === "day" || w === "24h" || w === "1d") {
+    return { windowSeconds: 24 * 3600, durationSource: "catalog", cadence: "daily" };
+  }
+  if (w === "weekly" || w === "week" || w === "7d" || w === "seven_day" || w === "7_days") {
+    return { windowSeconds: 7 * 24 * 3600, durationSource: "catalog", cadence: "weekly" };
+  }
+  if (w === "monthly" || w === "month" || w === "30d" || w === "30_days") {
+    return { windowSeconds: 30 * 24 * 3600, durationSource: "catalog", cadence: "monthly" };
+  }
+  return { windowSeconds: null, durationSource: "inferred", cadence: "other" };
+}
+
+function augmentedPosixPath(shimDir: string, basePath: string | undefined): string {
+  const existing = (basePath ?? "").split(delimiter).filter(Boolean);
+  const dirs = [shimDir, ...existing];
+  if (process.platform !== "win32") {
+    const home = homedir();
+    for (const extra of [
+      join(home, ".local", "bin"),
+      "/opt/homebrew/bin",
+      "/opt/homebrew/sbin",
+      "/usr/local/bin",
+    ]) {
+      if (!dirs.includes(extra)) dirs.push(extra);
+    }
+  }
+  return dirs.join(delimiter);
 }
 
 /** Parses agy >=1.1.11's structured `-p /usage --output-format json` response. */
@@ -49,13 +99,14 @@ export function parseAntigravityUsageReport(raw: unknown): QuotaSnapshot {
   for (const group of payload.groups) {
     const info = record(group);
     if (!info || !Array.isArray(info.buckets)) continue;
-    const family = groupId(
+    const rawName =
       typeof info.name === "string"
         ? info.name
         : typeof info.display_name === "string"
           ? info.display_name
-          : "quota",
-    );
+          : "quota";
+    const family = groupId(rawName);
+    const scopeLabel = groupLabel(family, rawName);
     for (const bucket of info.buckets) {
       const value = record(bucket);
       if (!value || value.disabled === true) continue;
@@ -65,22 +116,29 @@ export function parseAntigravityUsageReport(raw: unknown): QuotaSnapshot {
         nested?.remaining_fraction ??
         (nested?.case === "remainingFraction" ? nested.value : undefined);
       if (!validFraction(remaining)) continue;
-      const cadence =
+      const rawCadence =
         typeof value.window === "string"
-          ? slug(value.window)
+          ? value.window
           : typeof value.id === "string"
-            ? slug(value.id)
+            ? value.id
             : "quota";
+      const cadence = slug(rawCadence);
       const name = `${family}.${cadence}`;
       const windowId = seen.has(name)
         ? `${name}:${slug(String(value.id ?? value.bucket_id ?? "additional"))}`
         : name;
       seen.add(windowId);
+      const mapped = mapBucketWindow(typeof value.window === "string" ? value.window : rawCadence);
       windows.push(
         normalizeWindow({
           windowId,
           usedPercent: Number(((1 - remaining) * 100).toFixed(2)),
           resetAt: value.reset_time ?? value.resetTime,
+          windowSeconds: mapped.windowSeconds,
+          durationSource: mapped.durationSource,
+          cadence: mapped.cadence,
+          scope: "family",
+          scopeLabel,
         }),
       );
     }
@@ -88,6 +146,7 @@ export function parseAntigravityUsageReport(raw: unknown): QuotaSnapshot {
   if (windows.length === 0) throw new Error("NO_MEASURED_QUOTA");
   return {
     provider: "antigravity",
+    billingModel: "subscription",
     status: "ok",
     fetchedAt: new Date().toISOString(),
     source: "agy-cli-print",
@@ -205,7 +264,7 @@ export function readAntigravity(options: AgyOptions = {}): Effect.Effect<QuotaSn
       const env = { ...process.env };
       delete env.ANTIGRAVITY_OAUTH_CREDENTIALS_JSON;
       env.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
-      env.PATH = `${directory}${delimiter}${process.env.PATH ?? ""}`;
+      env.PATH = augmentedPosixPath(directory, process.env.PATH);
       env.BROWSER = join(directory, "browser");
       const binary = options.binary ?? "agy";
       const context = { cwd: directory, env };

@@ -62,6 +62,10 @@ export const mimoProvider = defineHttpProvider({
         windowId: "monthly.token_plan",
         usedPercent: isExhausted ? 100 : 0,
         resetAt: null,
+        windowSeconds: 30 * 24 * 3600,
+        durationSource: "catalog",
+        cadence: "monthly",
+        scope: "all",
       }),
     ];
 

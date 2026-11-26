@@ -8,6 +8,12 @@ import { execFile } from "node:child_process";
 import { Effect } from "effect";
 import { createAgentUsageService, type AgentUsageService } from "@kuota/agent-usage";
 import {
+  aggregateQuota,
+  createDefaultPortfolio,
+  type QuotaHorizon,
+  type WeightMode,
+} from "@kuota/core";
+import {
   PROVIDER_METADATA,
   readAll,
   type QuotaProvider,
@@ -96,11 +102,14 @@ function openBrowser(url: string): void {
 function hasTrustedOrigin(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (origin === undefined) return true;
-  if (typeof origin !== "string" || origin === "null" || req.headers.host === undefined) return false;
+  if (typeof origin !== "string" || origin === "null" || req.headers.host === undefined)
+    return false;
   try {
     const originUrl = new URL(origin);
     const requestUrl = new URL(`http://${req.headers.host}`);
-    const localHost = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(originUrl.hostname.toLowerCase());
+    const localHost = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(
+      originUrl.hostname.toLowerCase(),
+    );
     return originUrl.protocol === "http:" && localHost && originUrl.origin === requestUrl.origin;
   } catch {
     return false;
@@ -153,11 +162,13 @@ export async function createWebServer(
         res.end(JSON.stringify({ schemaVersion: 1, generatedAt: snapshot.generatedAt, snapshot }));
       } catch {
         res.writeHead(503, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({
-          schemaVersion: 1,
-          generatedAt: new Date().toISOString(),
-          error: { code: "AGENT_USAGE_UNAVAILABLE" },
-        }));
+        res.end(
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: new Date().toISOString(),
+            error: { code: "AGENT_USAGE_UNAVAILABLE" },
+          }),
+        );
       }
       return;
     }
@@ -171,14 +182,22 @@ export async function createWebServer(
       try {
         await (agentUsageService ?? defaultAgentUsageService()).clear();
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), cleared: true }));
+        res.end(
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: new Date().toISOString(),
+            cleared: true,
+          }),
+        );
       } catch {
         res.writeHead(500, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({
-          schemaVersion: 1,
-          generatedAt: new Date().toISOString(),
-          error: { code: "AGENT_USAGE_UNAVAILABLE" },
-        }));
+        res.end(
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: new Date().toISOString(),
+            error: { code: "AGENT_USAGE_UNAVAILABLE" },
+          }),
+        );
       }
       return;
     }
@@ -247,6 +266,57 @@ export async function createWebServer(
         cachedEnvelope = { data: serialized, expiresAt: now + 15_000 };
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(serialized);
+      } catch (err) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: String(err) }));
+      }
+      return;
+    }
+
+    if (pathname === "/api/aggregate") {
+      try {
+        const forceFresh = url.searchParams.get("fresh") === "1";
+        const nowMs = Date.now();
+        let providersList: readonly any[];
+        if (!forceFresh && cachedEnvelope && nowMs < cachedEnvelope.expiresAt) {
+          providersList = (JSON.parse(cachedEnvelope.data) as { providers: any[] }).providers;
+        } else {
+          const ids = PROVIDER_METADATA.map((item) => item.id);
+          providersList = await Effect.runPromise(readAll(ids, providers));
+          const envelope = {
+            schemaVersion: 1,
+            generatedAt: new Date().toISOString(),
+            providers: providersList,
+            errors: [],
+          };
+          cachedEnvelope = { data: JSON.stringify(envelope), expiresAt: nowMs + 15_000 };
+        }
+        const cfg = readConfigSync();
+        const rawHorizon = url.searchParams.get("horizon");
+        const rawWeight = url.searchParams.get("weight");
+        const basePortfolio = cfg.portfolio ?? createDefaultPortfolio(providersList);
+        const portfolio = {
+          ...basePortfolio,
+          horizon:
+            rawHorizon === "budget" || rawHorizon === "session"
+              ? (rawHorizon as QuotaHorizon)
+              : basePortfolio.horizon,
+          weightMode:
+            rawWeight === "price" || rawWeight === "equal" || rawWeight === "custom"
+              ? (rawWeight as WeightMode)
+              : basePortfolio.weightMode,
+        };
+        const aggregate = aggregateQuota(providersList, portfolio, new Date(nowMs));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: new Date(nowMs).toISOString(),
+            portfolio,
+            aggregate,
+            providers: providersList,
+          }),
+        );
       } catch (err) {
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: String(err) }));

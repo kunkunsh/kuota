@@ -3,7 +3,20 @@ import { delimiter, join } from "node:path";
 import { Command, Options } from "@effect/cli";
 import * as NodeContext from "@effect/platform-node/NodeContext";
 import { Effect, Option } from "effect";
-import { formatPromptString, type ProviderId, type QuotaSnapshot } from "@kuota/core";
+import {
+  aggregateQuota,
+  createDefaultPortfolio,
+  formatFractionPercent,
+  formatPaceDeltaLabel,
+  formatPaceStatusLabel,
+  formatPromptString,
+  QUOTA_HORIZONS,
+  WEIGHT_MODES,
+  type ProviderId,
+  type QuotaHorizon,
+  type QuotaSnapshot,
+  type WeightMode,
+} from "@kuota/core";
 import type { AgentUsageService } from "@kuota/agent-usage";
 import { agentUsageCommands } from "./agent-usage-commands.js";
 import { historyCommands, type CliRuntime } from "./history-commands.js";
@@ -12,6 +25,7 @@ import {
   builtInProviders,
   isProviderId,
   readAll,
+  readConfigSync,
   type QuotaProvider,
 } from "@kuota/providers";
 
@@ -244,6 +258,121 @@ export async function runCli(
   const web = makeWebCommand("web");
   const serve = makeWebCommand("serve");
 
+  const aggregate = Command.make(
+    "aggregate",
+    {
+      horizon: Options.optional(Options.text("horizon")),
+      weight: Options.optional(Options.text("weight")),
+      providers: Options.optional(Options.text("providers")),
+      json: Options.boolean("json"),
+    },
+    ({ horizon, weight, providers: providerListOpt, json }) =>
+      Effect.gen(function* () {
+        const rawHorizon = Option.getOrUndefined(horizon);
+        const rawWeight = Option.getOrUndefined(weight);
+        if (
+          rawHorizon !== undefined &&
+          !(QUOTA_HORIZONS as readonly string[]).includes(rawHorizon)
+        ) {
+          exitCode = 2;
+          if (json) {
+            output.writeStdout(
+              JSON.stringify({ schemaVersion: 1, errors: [{ code: "INVALID_HORIZON" }] }),
+            );
+          } else {
+            output.writeStderr(`Invalid --horizon "${rawHorizon}". Use: budget, session`);
+          }
+          return;
+        }
+        if (rawWeight !== undefined && !(WEIGHT_MODES as readonly string[]).includes(rawWeight)) {
+          exitCode = 2;
+          if (json) {
+            output.writeStdout(
+              JSON.stringify({ schemaVersion: 1, errors: [{ code: "INVALID_WEIGHT_MODE" }] }),
+            );
+          } else {
+            output.writeStderr(`Invalid --weight "${rawWeight}". Use: price, equal, custom`);
+          }
+          return;
+        }
+
+        const savedConfig = readConfigSync();
+        const rawSelector = Option.getOrUndefined(providerListOpt);
+        const requestedIds: ProviderId[] = rawSelector
+          ? rawSelector
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : savedConfig.portfolio?.members.length
+            ? savedConfig.portfolio.members.map((m) => m.providerId)
+            : PROVIDER_METADATA.filter((item) => item.billingModel === "subscription").map(
+                (item) => item.id,
+              );
+
+        const unknown = requestedIds.find(
+          (id) => !isProviderId(id) && !providers.some((p) => p.id === id),
+        );
+        if (unknown) {
+          exitCode = 2;
+          if (json) {
+            output.writeStdout(
+              JSON.stringify({ schemaVersion: 1, errors: [{ code: "UNKNOWN_PROVIDER" }] }),
+            );
+          } else {
+            output.writeStderr(`Unknown provider "${unknown}".`);
+          }
+          return;
+        }
+
+        const snapshots = yield* readAll(requestedIds, providers);
+        const basePortfolio = savedConfig.portfolio
+          ? {
+              ...savedConfig.portfolio,
+              members: rawSelector
+                ? requestedIds.map((id) => ({
+                    ...(savedConfig.portfolio?.members.find((m) => m.providerId === id) ?? {
+                      providerId: id,
+                      included: true,
+                    }),
+                    included: true,
+                  }))
+                : savedConfig.portfolio.members,
+            }
+          : createDefaultPortfolio(snapshots);
+
+        const portfolio = {
+          ...basePortfolio,
+          horizon: (rawHorizon as QuotaHorizon | undefined) ?? basePortfolio.horizon,
+          weightMode: (rawWeight as WeightMode | undefined) ?? basePortfolio.weightMode,
+        };
+
+        const now = new Date();
+        const result = aggregateQuota(snapshots, portfolio, now);
+        if (json) {
+          output.writeStdout(
+            JSON.stringify({
+              schemaVersion: 1,
+              generatedAt: now.toISOString(),
+              portfolio,
+              aggregate: result,
+              providers: snapshots,
+            }),
+          );
+          return;
+        }
+
+        if (result.status === "insufficient") {
+          output.writeStdout(
+            `Aggregate (${result.horizon}, ${result.weightMode}): insufficient coverage (${Math.round(result.coverage * 100)}%)`,
+          );
+          return;
+        }
+        output.writeStdout(
+          `Aggregate (${result.horizon}, ${result.weightMode}): ${result.approximate ? "~" : ""}${formatFractionPercent(result.remaining)}% left · expected ${formatFractionPercent(result.expectedRemaining)}% · ${formatPaceStatusLabel(result.status)} (${formatPaceDeltaLabel(result.delta)})`,
+        );
+      }),
+  );
+
   const root = Command.make("kuota", {}, () =>
     Effect.promise(async () => {
       if (process.stdout.isTTY) {
@@ -257,6 +386,7 @@ export async function runCli(
   ).pipe(
     Command.withSubcommands([
       status,
+      aggregate,
       prompt,
       providerList,
       doctor,

@@ -1,4 +1,4 @@
-import type { BillingModel, QuotaSnapshot } from "./types.js";
+import type { BillingModel, QuotaSnapshot, WindowCadence, WindowScope } from "./types.js";
 
 export type ProviderCategory = "coding_agent" | "llm_api" | "aggregator" | "custom";
 
@@ -10,6 +10,9 @@ export interface ProviderCatalogEntry {
   billingModel: BillingModel;
   source: string;
   defaultPlan: string;
+  monthlyPriceUsd?: number;
+  brandColorDark?: string;
+  brandColorLight?: string;
   envKeys: readonly string[];
   defaultEndpoint?: string;
   docUrl?: string;
@@ -17,6 +20,28 @@ export interface ProviderCatalogEntry {
   howToGet?: string;
   description: string;
 }
+
+export const SERIES_BRAND_COLORS_DARK = [
+  "#D97757",
+  "#8E9BFF",
+  "#3CCFB4",
+  "#5CC8FF",
+  "#E5B454",
+  "#C9CEDA",
+  "#E87BA8",
+  "#9BD35A",
+] as const;
+
+export const SERIES_BRAND_COLORS_LIGHT = [
+  "#C4623F",
+  "#5B6BE8",
+  "#0B8A74",
+  "#0E8EA6",
+  "#A87300",
+  "#5B6270",
+  "#B84776",
+  "#4F8A1E",
+] as const;
 
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
@@ -27,6 +52,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     billingModel: "subscription",
     source: "codex-app-server",
     defaultPlan: "Pro",
+    monthlyPriceUsd: 200,
+    brandColorDark: "#8E9BFF",
+    brandColorLight: "#5B6BE8",
     envKeys: ["OPENAI_API_KEY"],
     docUrl: "https://platform.openai.com",
     consoleUrl: "https://platform.openai.com/api-keys",
@@ -41,6 +69,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     billingModel: "subscription",
     source: "claude-oauth-usage",
     defaultPlan: "Max 20x",
+    monthlyPriceUsd: 200,
+    brandColorDark: "#D97757",
+    brandColorLight: "#C4623F",
     envKeys: ["ANTHROPIC_API_KEY", "CLAUDE_CODE_TOKEN"],
     docUrl: "https://anthropic.com",
     consoleUrl: "https://console.anthropic.com/",
@@ -54,7 +85,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     category: "coding_agent",
     billingModel: "subscription",
     source: "agy-cli-probe",
-    defaultPlan: "Gemini",
+    defaultPlan: "Ultra",
+    monthlyPriceUsd: 250,
+    brandColorDark: "#3CCFB4",
+    brandColorLight: "#0B8A74",
     envKeys: ["GEMINI_API_KEY"],
     docUrl: "https://ai.google.dev",
     consoleUrl: "https://aistudio.google.com/",
@@ -69,6 +103,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     billingModel: "subscription",
     source: "opencode-go-api",
     defaultPlan: "Go Plan",
+    monthlyPriceUsd: 20,
+    brandColorDark: "#4FD6B8",
+    brandColorLight: "#0F9F86",
     envKeys: ["OPENCODE_API_KEY"],
     defaultEndpoint: "https://opencode.ai/zen/go/v1/usage",
     docUrl: "https://opencode.ai",
@@ -84,6 +121,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     billingModel: "hybrid",
     source: "openrouter-api",
     defaultPlan: "Prepaid Credit",
+    brandColorDark: "#9BD35A",
+    brandColorLight: "#4F8A1E",
     envKeys: ["OPEN_ROUTER_API_KEY", "OPENROUTER_API_KEY"],
     defaultEndpoint: "https://openrouter.ai/api/v1/auth/key",
     docUrl: "https://openrouter.ai/docs",
@@ -99,6 +138,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     billingModel: "balance",
     source: "deepseek-user-balance",
     defaultPlan: "Prepaid Wallet",
+    brandColorDark: "#5CC8FF",
+    brandColorLight: "#0E8EA6",
     envKeys: ["DEEPSEEK_API_KEY"],
     defaultEndpoint: "https://api.deepseek.com/user/balance",
     docUrl: "https://platform.deepseek.com",
@@ -111,9 +152,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     name: "Xiaomi MiMo",
     shortName: "MiMo",
     category: "llm_api",
-    billingModel: "hybrid",
+    billingModel: "subscription",
     source: "xiaomi-token-plan",
     defaultPlan: "Token Plan",
+    monthlyPriceUsd: 14,
+    brandColorDark: "#E5B454",
+    brandColorLight: "#A87300",
     envKeys: ["MIMO_API_KEY"],
     defaultEndpoint: "https://token-plan-cn.xiaomimimo.com/v1",
     docUrl: "https://platform.xiaomimimo.com",
@@ -129,6 +173,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     billingModel: "balance",
     source: "moonshot-balance",
     defaultPlan: "Prepaid Balance",
+    brandColorDark: "#B18CFF",
+    brandColorLight: "#7A4DE0",
     envKeys: ["MOONSHOT_API_KEY", "KIMI_API_KEY"],
     defaultEndpoint: "https://api.moonshot.cn/v1/users/me/balance",
     docUrl: "https://platform.moonshot.cn",
@@ -143,7 +189,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     category: "llm_api",
     billingModel: "balance",
     source: "zhipu-open-balance",
-    defaultPlan: "Prepaid Credit",
+    defaultPlan: "Coding Plan",
+    monthlyPriceUsd: 30,
+    brandColorDark: "#5CC8FF",
+    brandColorLight: "#0E8EA6",
     envKeys: ["ZHIPU_API_KEY", "GLM_API_KEY", "BIGMODEL_API_KEY", "Z_AI_API_KEY"],
     defaultEndpoint: "https://open.bigmodel.cn/api/paas/v4",
     docUrl: "https://open.bigmodel.cn",
@@ -158,7 +207,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     category: "llm_api",
     billingModel: "balance",
     source: "minimax-balance",
-    defaultPlan: "Prepaid Wallet",
+    defaultPlan: "Token Plan",
+    monthlyPriceUsd: 15,
+    brandColorDark: "#E87BA8",
+    brandColorLight: "#B84776",
     envKeys: ["MINIMAX_API_KEY"],
     defaultEndpoint: "https://api.minimax.chat/v1",
     docUrl: "https://www.minimaxi.com",
@@ -173,7 +225,10 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     category: "llm_api",
     billingModel: "balance",
     source: "xai-api",
-    defaultPlan: "Prepaid Credit",
+    defaultPlan: "SuperGrok",
+    monthlyPriceUsd: 30,
+    brandColorDark: "#C9CEDA",
+    brandColorLight: "#5B6270",
     envKeys: ["XAI_API_KEY", "GROK_API_KEY"],
     defaultEndpoint: "https://api.x.ai/v1/api-key",
     docUrl: "https://x.ai",
@@ -189,6 +244,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     billingModel: "balance",
     source: "openai-api-platform",
     defaultPlan: "API Platform",
+    brandColorDark: "#10A37F",
+    brandColorLight: "#0E8568",
     envKeys: ["OPENAI_API_KEY"],
     defaultEndpoint: "https://api.openai.com/v1",
     docUrl: "https://platform.openai.com/docs",
@@ -198,6 +255,214 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     description: "OpenAI Developer Platform API credit balance, usage limits, and project grants.",
   },
 ];
+
+const PLAN_MONTHLY_PRICE_USD: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  codex: {
+    pro: 200,
+    plus: 20,
+    team: 30,
+    business: 30,
+    go: 8,
+  },
+  claude: {
+    "max 20x": 200,
+    max_20x: 200,
+    max: 200,
+    "max 5x": 100,
+    max_5x: 100,
+    pro: 20,
+    team: 30,
+  },
+  antigravity: {
+    ultra: 250,
+    "google ai ultra": 250,
+    pro: 20,
+    "google ai pro": 20,
+    gemini: 20,
+  },
+  opencodego: {
+    "go plan": 20,
+    go: 20,
+    pro: 20,
+  },
+  mimo: {
+    "token plan": 14,
+    monthly: 14,
+  },
+  glm: {
+    "coding plan": 30,
+    pro: 30,
+    lite: 10,
+  },
+  grok: {
+    supergrok: 30,
+    "supergrok heavy": 300,
+    heavy: 300,
+  },
+  minimax: {
+    "token plan": 15,
+  },
+};
+
+const KNOWN_SUBSCRIPTION_MEAN_USD = (() => {
+  const prices = PROVIDER_CATALOG.map((p) => p.monthlyPriceUsd).filter(
+    (v): v is number => typeof v === "number" && v > 0,
+  );
+  if (prices.length === 0) return 20;
+  return Number((prices.reduce((a, b) => a + b, 0) / prices.length).toFixed(2));
+})();
+
+export interface MonthlyPriceResolution {
+  monthlyPriceUsd: number;
+  estimated: boolean;
+}
+
+/**
+ * Resolves a provider's monthly USD price for portfolio weighting (§4.3–4.4).
+ * Unrecognized plans fall back to the mean of known catalog subscription prices and are flagged `estimated: true`.
+ */
+export function resolveProviderMonthlyPriceUsd(
+  providerId: string,
+  planType?: string | null,
+  overrideUsd?: number | null,
+): MonthlyPriceResolution {
+  if (typeof overrideUsd === "number" && Number.isFinite(overrideUsd) && overrideUsd > 0) {
+    return { monthlyPriceUsd: overrideUsd, estimated: false };
+  }
+  const id = providerId.toLowerCase();
+  const planKey = planType?.trim().toLowerCase();
+  if (planKey && PLAN_MONTHLY_PRICE_USD[id]?.[planKey] !== undefined) {
+    return { monthlyPriceUsd: PLAN_MONTHLY_PRICE_USD[id][planKey]!, estimated: false };
+  }
+  const entry = PROVIDER_CATALOG.find((p) => p.id === id);
+  if (entry?.monthlyPriceUsd !== undefined && entry.monthlyPriceUsd > 0) {
+    return {
+      monthlyPriceUsd: entry.monthlyPriceUsd,
+      estimated: Boolean(planKey && planKey !== entry.defaultPlan.toLowerCase()),
+    };
+  }
+  return { monthlyPriceUsd: KNOWN_SUBSCRIPTION_MEAN_USD, estimated: true };
+}
+
+const FX_TO_USD: Readonly<Record<string, number>> = {
+  USD: 1,
+  CNY: 1 / 7.2,
+  RMB: 1 / 7.2,
+  EUR: 1.08,
+  GBP: 1.27,
+  JPY: 1 / 150,
+};
+
+/** Normalizes any billing cycle and currency to an approximate monthly USD figure for weight math only (§4.4). */
+export function normalizePriceToMonthlyUsd(
+  amount: number,
+  cycle: "monthly" | "annual" | "quarterly" | "weekly" = "monthly",
+  currency = "USD",
+): number {
+  if (!Number.isFinite(amount) || amount <= 0) return KNOWN_SUBSCRIPTION_MEAN_USD;
+  const fx = FX_TO_USD[currency.toUpperCase()] ?? 1;
+  const usd = amount * fx;
+  switch (cycle) {
+    case "annual":
+      return usd / 12;
+    case "quarterly":
+      return usd / 3;
+    case "weekly":
+      return usd * (30.44 / 7);
+    case "monthly":
+    default:
+      return usd;
+  }
+}
+
+export interface CatalogWindowMeta {
+  windowSeconds: number | null;
+  cadence: WindowCadence;
+  scope: WindowScope;
+  scopeLabel?: string;
+}
+
+const FIVE_HOURS_SEC = 5 * 3600;
+const DAY_SEC = 24 * 3600;
+const WEEK_SEC = 7 * DAY_SEC;
+const MONTH_SEC = 30 * DAY_SEC;
+
+/** Canonical window cadence & duration mapping table for catalog-defined window IDs (§2.2, §8). */
+export const CATALOG_WINDOW_CADENCE_MAP: Readonly<Record<string, CatalogWindowMeta>> = {
+  five_hour: { windowSeconds: FIVE_HOURS_SEC, cadence: "session", scope: "all" },
+  "session.5h": { windowSeconds: FIVE_HOURS_SEC, cadence: "session", scope: "all" },
+  "session.rolling": { windowSeconds: FIVE_HOURS_SEC, cadence: "session", scope: "all" },
+  seven_day: { windowSeconds: WEEK_SEC, cadence: "weekly", scope: "all" },
+  "weekly.all": { windowSeconds: WEEK_SEC, cadence: "weekly", scope: "all" },
+  weekly: { windowSeconds: WEEK_SEC, cadence: "weekly", scope: "all" },
+  seven_day_sonnet: {
+    windowSeconds: WEEK_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Sonnet",
+  },
+  "weekly.sonnet": {
+    windowSeconds: WEEK_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Sonnet",
+  },
+  seven_day_opus: {
+    windowSeconds: WEEK_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Opus",
+  },
+  "weekly.opus": {
+    windowSeconds: WEEK_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Opus",
+  },
+  seven_day_oauth_apps: {
+    windowSeconds: WEEK_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "OAuth Apps",
+  },
+  "weekly.oauth-apps": {
+    windowSeconds: WEEK_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "OAuth Apps",
+  },
+  "weekly.routines": {
+    windowSeconds: WEEK_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Routines",
+  },
+  daily: { windowSeconds: DAY_SEC, cadence: "daily", scope: "all" },
+  free_tier_daily: {
+    windowSeconds: DAY_SEC,
+    cadence: "daily",
+    scope: "model",
+    scopeLabel: "Free Tier",
+  },
+  monthly: { windowSeconds: MONTH_SEC, cadence: "monthly", scope: "all" },
+  "monthly.token_plan": { windowSeconds: MONTH_SEC, cadence: "monthly", scope: "all" },
+};
+
+export function resolveCatalogWindowMeta(windowId: string): CatalogWindowMeta | null {
+  const lower = windowId.trim().toLowerCase();
+  const exact = CATALOG_WINDOW_CADENCE_MAP[lower];
+  if (exact) return exact;
+  if (lower.startsWith("weekly.")) {
+    const label = windowId.slice("weekly.".length);
+    return {
+      windowSeconds: WEEK_SEC,
+      cadence: "weekly",
+      scope: "model",
+      scopeLabel: label.charAt(0).toUpperCase() + label.slice(1),
+    };
+  }
+  return null;
+}
 
 export function getProviderMeta(id: string): ProviderCatalogEntry {
   const norm = id.toLowerCase();
@@ -214,6 +479,18 @@ export function getProviderMeta(id: string): ProviderCatalogEntry {
     envKeys: [`${id.toUpperCase()}_API_KEY`],
     description: `Custom configured provider ${id}`,
   };
+}
+
+export function getProviderBrandColor(
+  providerId: string,
+  theme: "dark" | "light" = "dark",
+  fallbackIndex = 0,
+): string {
+  const meta = getProviderMeta(providerId);
+  if (theme === "dark" && meta.brandColorDark) return meta.brandColorDark;
+  if (theme === "light" && meta.brandColorLight) return meta.brandColorLight;
+  const palette = theme === "dark" ? SERIES_BRAND_COLORS_DARK : SERIES_BRAND_COLORS_LIGHT;
+  return palette[Math.abs(fallbackIndex) % palette.length]!;
 }
 
 export function formatCurrencyAmount(amount: number | null | undefined, currency = "USD"): string {

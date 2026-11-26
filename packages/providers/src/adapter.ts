@@ -10,13 +10,15 @@ import {
   redactSnapshot,
 } from "@kuota/core";
 
-import { readConfigSync, readKeychainPasswordSync } from "./config.js";
+import { readConfigSync, readKeychainPassword } from "./config.js";
 
 export interface ProviderContext {
   apiKey?: string;
   baseUrl?: string;
   env?: Record<string, string | undefined>;
   fetch?: typeof fetch;
+  /** Opt in to reading OS Keychain even when not flagged in local config. */
+  readKeychain?: boolean;
 }
 
 export type ProviderCategory = "coding_agent" | "llm_api" | "aggregator";
@@ -57,7 +59,7 @@ export interface DefineHttpProviderOptions {
 
 /**
  * Creates a standard HTTP/API-based QuotaProvider with zero boilerplate.
- * Handles environment key resolution, authentication guards, timeouts, and error shielding.
+ * Handles environment key resolution, guarded async Keychain lookup, timeouts, and error shielding.
  */
 export function defineHttpProvider(options: DefineHttpProviderOptions): ProviderDescriptor {
   const requiresAuth = options.requiresAuth ?? true;
@@ -75,8 +77,9 @@ export function defineHttpProvider(options: DefineHttpProviderOptions): Provider
         try: async () => {
           const env = ctx?.env ?? process.env;
           const fetchFn = ctx?.fetch ?? globalThis.fetch;
+          const localConfig = readConfigSync();
 
-          // 1. Resolve API Key
+          // 1. Resolve API Key (explicit arg -> env -> config.json -> guarded async Keychain)
           let apiKey = ctx?.apiKey;
           if (!apiKey) {
             for (const key of options.envKeys) {
@@ -88,21 +91,25 @@ export function defineHttpProvider(options: DefineHttpProviderOptions): Provider
             }
           }
           if (!apiKey) {
-            const keychainKey = readKeychainPasswordSync(options.id);
-            if (keychainKey && keychainKey.length > 0) {
-              apiKey = keychainKey;
-            }
-          }
-          if (!apiKey) {
-            const localConfig = readConfigSync();
             const configKey = localConfig.keys[options.id];
             if (configKey && typeof configKey === "string" && configKey.trim().length > 0) {
               apiKey = configKey.trim();
             }
           }
+          // Only query macOS Keychain when explicitly requested or enabled in config (prevents 9x sync security storm)
+          const shouldQueryKeychain =
+            ctx?.readKeychain === true ||
+            (ctx?.env === undefined &&
+              (localConfig.keychainProviders?.[options.id] === true ||
+                localConfig.visibility?.[options.id] === true));
+          if (!apiKey && shouldQueryKeychain) {
+            const keychainKey = await readKeychainPassword(options.id);
+            if (keychainKey && keychainKey.length > 0) {
+              apiKey = keychainKey;
+            }
+          }
 
           // 2. Resolve Base URL
-          const localConfig = readConfigSync();
           const baseUrl =
             ctx?.baseUrl ||
             env[`${options.id.toUpperCase()}_BASE_URL`] ||
@@ -143,8 +150,8 @@ export function defineHttpProvider(options: DefineHttpProviderOptions): Provider
               balance: result.balance ?? null,
               errorCode: result.errorCode ?? null,
             });
-          } catch (err: any) {
-            const msg = String(err?.message || err);
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
             const status: QuotaStatus =
               msg.includes("401") || msg.includes("403")
                 ? "unauthenticated"

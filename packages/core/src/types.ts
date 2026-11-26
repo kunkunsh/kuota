@@ -33,11 +33,29 @@ export type QuotaStatus = Schema.Schema.Type<typeof QuotaStatusSchema>;
 export const BillingModelSchema = Schema.Literal("subscription", "balance", "hybrid");
 export type BillingModel = Schema.Schema.Type<typeof BillingModelSchema>;
 
+export const DURATION_SOURCES = ["provider", "catalog", "inferred"] as const;
+export const DurationSourceSchema = Schema.Literal(...DURATION_SOURCES);
+export type DurationSource = Schema.Schema.Type<typeof DurationSourceSchema>;
+
+export const WINDOW_CADENCES = ["session", "daily", "weekly", "monthly", "other"] as const;
+export const WindowCadenceSchema = Schema.Literal(...WINDOW_CADENCES);
+export type WindowCadence = Schema.Schema.Type<typeof WindowCadenceSchema>;
+
+export const WINDOW_SCOPES = ["all", "model", "family"] as const;
+export const WindowScopeSchema = Schema.Literal(...WINDOW_SCOPES);
+export type WindowScope = Schema.Schema.Type<typeof WindowScopeSchema>;
+
 export const QuotaWindowSchema = Schema.Struct({
   windowId: Schema.String,
   usedPercent: Schema.NullOr(Schema.Number),
   remainingPercent: Schema.NullOr(Schema.Number),
   resetAt: Schema.NullOr(Schema.String),
+  windowSeconds: Schema.optional(Schema.NullOr(Schema.Number)),
+  durationSource: Schema.optional(DurationSourceSchema),
+  cadence: Schema.optional(WindowCadenceSchema),
+  scope: Schema.optional(WindowScopeSchema),
+  scopeLabel: Schema.optional(Schema.NullOr(Schema.String)),
+  notStarted: Schema.optional(Schema.Boolean),
 });
 export type QuotaWindow = Schema.Schema.Type<typeof QuotaWindowSchema>;
 
@@ -67,6 +85,7 @@ export const QuotaSnapshotSchema = Schema.Struct({
   status: QuotaStatusSchema,
   fetchedAt: Schema.String,
   source: Schema.String,
+  accountId: Schema.optional(Schema.NullOr(Schema.String)),
   billingModel: Schema.optional(BillingModelSchema),
   windows: Schema.Array(QuotaWindowSchema),
   balance: Schema.optional(Schema.NullOr(QuotaBalanceSchema)),

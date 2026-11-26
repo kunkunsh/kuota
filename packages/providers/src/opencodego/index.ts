@@ -32,6 +32,10 @@ export const opencodegoProvider = defineHttpProvider({
           windowId: "session.rolling",
           usedPercent: typeof usage.rolling.percent === "number" ? usage.rolling.percent : null,
           resetAt: usage.rolling.resetsAt,
+          windowSeconds: 5 * 3600,
+          durationSource: "catalog",
+          cadence: "session",
+          scope: "all",
         }),
       );
     }
@@ -42,6 +46,10 @@ export const opencodegoProvider = defineHttpProvider({
           windowId: "weekly",
           usedPercent: typeof usage.weekly.percent === "number" ? usage.weekly.percent : null,
           resetAt: usage.weekly.resetsAt,
+          windowSeconds: 7 * 24 * 3600,
+          durationSource: "catalog",
+          cadence: "weekly",
+          scope: "all",
         }),
       );
     }
@@ -52,6 +60,10 @@ export const opencodegoProvider = defineHttpProvider({
           windowId: "monthly",
           usedPercent: typeof usage.monthly.percent === "number" ? usage.monthly.percent : null,
           resetAt: usage.monthly.resetsAt,
+          windowSeconds: 30 * 24 * 3600,
+          durationSource: "catalog",
+          cadence: "monthly",
+          scope: "all",
         }),
       );
     }

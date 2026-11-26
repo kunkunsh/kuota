@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculatePace, resolveIdealPace, type PaceInput } from "./pace.js";
+import { calculatePace, resolveIdealPace, windowPace, type PaceInput } from "./pace.js";
 
 const start = new Date("2026-11-01T00:00:00.000Z");
 const end = new Date("2026-11-08T00:00:00.000Z");
@@ -70,6 +70,116 @@ describe("calculatePace", () => {
 
   it.each([-1, 101, NaN, Infinity, null])("rejects invalid usedPercent %s", (usedPercent) => {
     expect(calculatePace({ ...fixed, usedPercent })).toBeNull();
+  });
+});
+
+describe("windowPace", () => {
+  it("computes exact pace for Codex 7-day secondary window even with < 24h remaining", () => {
+    const now = new Date("2026-11-27T00:00:00.000Z");
+    const resetAt = new Date(now.getTime() + 12 * 3_600_000).toISOString(); // 12h left out of 168h
+    const result = windowPace(
+      {
+        windowId: "secondary",
+        usedPercent: 90,
+        remainingPercent: 10,
+        resetAt,
+        windowSeconds: 604_800,
+        durationSource: "provider",
+        cadence: "weekly",
+        scope: "all",
+      },
+      now,
+    );
+    expect(result).not.toBeNull();
+    expect(result!.elapsedFraction).toBeCloseTo(156 / 168, 5);
+    expect(result!.idealRemainingPercent).toBeCloseTo((12 / 168) * 100, 3);
+    expect(result!.quality).toBe("exact");
+    expect(result!.status).toBe("on_pace");
+  });
+
+  it("matches §4.2 Claude and Codex examples and computes linear depletion lead", () => {
+    const now = new Date("2026-11-27T00:00:00.000Z");
+    const claude = windowPace(
+      {
+        windowId: "weekly.all",
+        usedPercent: 83,
+        remainingPercent: 17,
+        resetAt: new Date(now.getTime() + 87 * 3_600_000).toISOString(),
+        windowSeconds: 604_800,
+        durationSource: "catalog",
+        cadence: "weekly",
+        scope: "all",
+      },
+      now,
+    );
+    expect(claude?.idealRemainingPercent).toBeCloseTo(51.79, 1);
+    expect(claude?.deltaPoints).toBeCloseTo(34.79, 1);
+    expect(claude?.status).toBe("too_fast");
+    expect(claude?.projectedDepletionLeadMs).toBeCloseTo(
+      168 * 3_600_000 * (1 - 81 / 168 / 0.83),
+      -3,
+    );
+
+    const codex = windowPace(
+      {
+        windowId: "secondary",
+        usedPercent: 100,
+        remainingPercent: 0,
+        resetAt: new Date(now.getTime() + 193 * 60_000).toISOString(),
+        windowSeconds: 604_800,
+        durationSource: "provider",
+        cadence: "weekly",
+        scope: "all",
+      },
+      now,
+    );
+    expect(codex?.status).toBe("exhausted");
+    expect(codex?.deltaPoints).toBeCloseTo(1.91, 1);
+  });
+
+  it("detects rolled-over windows (E7) and aging/stale freshness (E5/E6)", () => {
+    const now = new Date("2026-11-27T12:00:00.000Z");
+    const rolled = windowPace(
+      {
+        windowId: "secondary",
+        usedPercent: 90,
+        remainingPercent: 10,
+        resetAt: "2026-11-27T11:00:00.000Z",
+        windowSeconds: 604_800,
+        durationSource: "provider",
+      },
+      now,
+      { fetchedAt: "2026-11-27T10:00:00.000Z" },
+    );
+    expect(rolled?.freshness).toBe("rolled");
+
+    const aging = windowPace(
+      {
+        windowId: "secondary",
+        usedPercent: 40,
+        remainingPercent: 60,
+        resetAt: "2026-11-30T12:00:00.000Z",
+        windowSeconds: 604_800,
+        durationSource: "provider",
+      },
+      now,
+      { fetchedAt: "2026-11-27T10:00:00.000Z" },
+    );
+    expect(aging?.freshness).toBe("aging");
+
+    const stale = windowPace(
+      {
+        windowId: "secondary",
+        usedPercent: 40,
+        remainingPercent: 60,
+        resetAt: "2026-11-30T12:00:00.000Z",
+        windowSeconds: 604_800,
+        durationSource: "provider",
+      },
+      now,
+      { fetchedAt: "2026-11-27T05:00:00.000Z" },
+    );
+    expect(stale?.freshness).toBe("stale");
   });
 });
 

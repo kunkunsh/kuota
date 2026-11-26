@@ -1,9 +1,26 @@
-import type { ProviderId, QuotaSnapshot, QuotaStatus, QuotaWindow } from "./types.js";
+import {
+  DURATION_SOURCES,
+  WINDOW_CADENCES,
+  WINDOW_SCOPES,
+  type DurationSource,
+  type ProviderId,
+  type QuotaSnapshot,
+  type QuotaStatus,
+  type QuotaWindow,
+  type WindowCadence,
+  type WindowScope,
+} from "./types.js";
 
 export interface WindowInput {
   windowId: string;
   usedPercent?: unknown;
   resetAt?: unknown;
+  windowSeconds?: unknown;
+  durationSource?: unknown;
+  cadence?: unknown;
+  scope?: unknown;
+  scopeLabel?: unknown;
+  notStarted?: unknown;
 }
 
 function safePercent(value: unknown): number | null {
@@ -18,13 +35,52 @@ function safeIsoDate(value: unknown): string | null {
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
+function safePositiveSeconds(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : null;
+}
+
+function isOneOf<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value);
+}
+
 export function normalizeWindow(input: WindowInput): QuotaWindow {
   const usedPercent = safePercent(input.usedPercent);
+  const windowSeconds =
+    input.windowSeconds === null
+      ? null
+      : input.windowSeconds !== undefined
+        ? safePositiveSeconds(input.windowSeconds)
+        : undefined;
+  const durationSource: DurationSource | undefined = isOneOf(input.durationSource, DURATION_SOURCES)
+    ? input.durationSource
+    : undefined;
+  const cadence: WindowCadence | undefined = isOneOf(input.cadence, WINDOW_CADENCES)
+    ? input.cadence
+    : undefined;
+  const scope: WindowScope | undefined = isOneOf(input.scope, WINDOW_SCOPES)
+    ? input.scope
+    : undefined;
+  const scopeLabel =
+    input.scopeLabel === null
+      ? null
+      : typeof input.scopeLabel === "string" && input.scopeLabel.trim().length > 0
+        ? input.scopeLabel.trim()
+        : undefined;
+  const notStarted = typeof input.notStarted === "boolean" ? input.notStarted : undefined;
+
   return {
     windowId: input.windowId,
     usedPercent,
     remainingPercent: usedPercent === null ? null : Number((100 - usedPercent).toFixed(2)),
     resetAt: safeIsoDate(input.resetAt),
+    ...(windowSeconds !== undefined ? { windowSeconds } : {}),
+    ...(durationSource !== undefined ? { durationSource } : {}),
+    ...(cadence !== undefined ? { cadence } : {}),
+    ...(scope !== undefined ? { scope } : {}),
+    ...(scopeLabel !== undefined ? { scopeLabel } : {}),
+    ...(notStarted !== undefined ? { notStarted } : {}),
   };
 }
 
@@ -45,8 +101,8 @@ export function redactSnapshot(input: Record<string, unknown>): QuotaSnapshot {
     if (Array.isArray(rawBal.balances)) {
       balance = {
         balances: rawBal.balances
-          .filter((b) => b && typeof b === "object")
-          .map((b: any) => ({
+          .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === "object"))
+          .map((b) => ({
             currency: String(b.currency || "USD"),
             totalBalance: Number(b.totalBalance) || 0,
             grantedBalance: b.grantedBalance != null ? Number(b.grantedBalance) : undefined,
@@ -84,11 +140,19 @@ export function redactSnapshot(input: Record<string, unknown>): QuotaSnapshot {
               windowId: value.windowId,
               usedPercent: value.usedPercent,
               resetAt: value.resetAt,
+              windowSeconds: value.windowSeconds,
+              durationSource: value.durationSource,
+              cadence: value.cadence,
+              scope: value.scope,
+              scopeLabel: value.scopeLabel,
+              notStarted: value.notStarted,
             }),
           ];
         })
       : [],
     errorCode: typeof input.errorCode === "string" ? input.errorCode : null,
+    ...(typeof input.accountId === "string" ? { accountId: input.accountId } : {}),
+    ...(typeof input.planType === "string" ? { planType: input.planType } : {}),
     ...(billingModel !== undefined ? { billingModel } : {}),
     ...(balance !== null ? { balance } : {}),
   };

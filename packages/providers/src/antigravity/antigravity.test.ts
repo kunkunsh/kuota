@@ -38,17 +38,36 @@ function usageReport() {
 }
 
 describe("Antigravity agy CLI parser", () => {
-  it("preserves separate model-family quotas and reset dates", () => {
+  it("preserves separate model-family quotas, windowSeconds, durationSource, and reset dates", () => {
     const snapshot = parseAntigravityUsageReport(usageReport());
     expect(snapshot.provider).toBe("antigravity");
+    expect(snapshot.billingModel).toBe("subscription");
     expect(snapshot.status).toBe("ok");
-    expect(snapshot.windows.map((w) => [w.windowId, w.remainingPercent])).toEqual([
-      ["gemini.weekly", 86],
-      ["gemini.5h", 95],
-      ["claude-gpt.weekly", 89],
-      ["claude-gpt.5h", 100],
+    expect(
+      snapshot.windows.map((w) => [
+        w.windowId,
+        w.remainingPercent,
+        w.windowSeconds,
+        w.durationSource,
+        w.scope,
+        w.scopeLabel,
+      ]),
+    ).toEqual([
+      ["gemini.weekly", 86, 604800, "catalog", "family", "Gemini"],
+      ["gemini.5h", 95, 18000, "catalog", "family", "Gemini"],
+      ["claude-gpt.weekly", 89, 604800, "catalog", "family", "Claude + GPT"],
+      ["claude-gpt.5h", 100, 18000, "catalog", "family", "Claude + GPT"],
     ]);
     expect(snapshot.windows[0]?.resetAt).toBe("2026-09-17T18:40:27.000Z");
+  });
+
+  it("marks unmapped bucket window durations as inferred", () => {
+    const report = usageReport();
+    report.command.data.groups[0]!.buckets[0]!.window = "custom-burst";
+    const snapshot = parseAntigravityUsageReport(report);
+    expect(snapshot.windows[0]?.durationSource).toBe("inferred");
+    expect(snapshot.windows[0]?.windowSeconds).toBeNull();
+    expect(snapshot.windows[0]?.cadence).toBe("other");
   });
 
   it("rejects unrelated, disabled and unmeasured reports", () => {
@@ -77,7 +96,7 @@ describe("Antigravity agy CLI parser", () => {
 });
 
 describe("Antigravity agy CLI subprocess", () => {
-  it("runs supported print mode without auto-update and guards browser sign-in", async () => {
+  it("runs supported print mode with ~/.local/bin in PATH, without auto-update and guards browser sign-in", async () => {
     const dir = await mkdtemp(join(tmpdir(), "kuota-agy-test-"));
     const binary = join(dir, "fake-agy");
     const marker = join(dir, "flags.txt");
@@ -89,7 +108,7 @@ if [ "$1" = "--version" ]; then echo 1.5.1; exit 0; fi
 [ "$*" = "-p /usage --output-format json --print-timeout 90s" ] || exit 42
 [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = true ] || exit 43
 [ -n "$BROWSER" ] || exit 44
-printf '%s' "$BROWSER" > '${marker}'
+printf '%s|%s' "$BROWSER" "$PATH" > '${marker}'
 printf '%s' '${JSON.stringify(usageReport())}'
 `,
         { mode: 0o700 },
@@ -97,7 +116,9 @@ printf '%s' '${JSON.stringify(usageReport())}'
       const snapshot = await Effect.runPromise(readAntigravity({ binary, timeoutMs: 1000 }));
       expect(snapshot.status).toBe("ok");
       expect(snapshot.windows).toHaveLength(4);
-      expect((await readFile(marker, "utf8")).includes("kuota-agy-")).toBe(true);
+      const out = await readFile(marker, "utf8");
+      expect(out.includes("kuota-agy-")).toBe(true);
+      expect(out.includes(".local/bin")).toBe(true);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

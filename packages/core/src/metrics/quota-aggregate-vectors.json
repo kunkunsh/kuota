@@ -1,0 +1,1170 @@
+{
+  "schemaVersion": 1,
+  "description": "Golden reference test vectors for @kuota/core windowPace and aggregateQuota (§4.2-4.7). Shared with kunkun-v2.1.",
+  "vectors": [
+    {
+      "id": "spec_4_3_example",
+      "description": "Spec §4.3 canonical example: Claude 17% left (87h/7d), Codex 0% left (193m/7d), Antigravity 71% left (122h/7d), prices 200/200/250",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "price",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true },
+          { "providerId": "antigravity", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T23:59:00.000Z",
+          "source": "claude-oauth-usage",
+          "billingModel": "subscription",
+          "planType": "Max 20x",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 83,
+              "remainingPercent": 17,
+              "resetAt": "2026-11-30T15:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T23:59:00.000Z",
+          "source": "codex-app-server",
+          "billingModel": "subscription",
+          "planType": "pro",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 100,
+              "remainingPercent": 0,
+              "resetAt": "2026-11-27T03:13:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "antigravity",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T23:59:00.000Z",
+          "source": "agy-cli-print",
+          "billingModel": "subscription",
+          "planType": "Ultra",
+          "windows": [
+            {
+              "windowId": "gemini.weekly",
+              "usedPercent": 20,
+              "remainingPercent": 80,
+              "resetAt": "2026-12-02T02:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "family",
+              "scopeLabel": "Gemini"
+            },
+            {
+              "windowId": "claude-gpt.weekly",
+              "usedPercent": 38,
+              "remainingPercent": 62,
+              "resetAt": "2026-12-02T02:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "family",
+              "scopeLabel": "Claude + GPT"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "fast",
+        "remaining": 0.325385,
+        "expectedRemaining": 0.444536,
+        "delta": 0.119151,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 3,
+        "excludedCount": 0,
+        "worst": { "providerId": "codex", "kind": "exhausted" }
+      }
+    },
+    {
+      "id": "e1_one_exhausted",
+      "description": "E1: One provider at 0% remaining stays in A with r=0 and triggers worst-item alert",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 20,
+              "remainingPercent": 80,
+              "resetAt": "2026-12-02T00:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 100,
+              "remainingPercent": 0,
+              "resetAt": "2026-11-28T00:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.4,
+        "expectedRemaining": 0.428571,
+        "delta": 0.028571,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 2,
+        "excludedCount": 0,
+        "worst": { "providerId": "codex", "kind": "exhausted" }
+      }
+    },
+    {
+      "id": "e2_one_missing_coverage",
+      "description": "E2: Unauthenticated provider is excluded, coverage drops, active weights renormalize",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "price",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true },
+          { "providerId": "antigravity", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 40,
+              "remainingPercent": 60,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 60,
+              "remainingPercent": 40,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "antigravity",
+          "status": "unauthenticated",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "agy-cli-print",
+          "windows": [],
+          "errorCode": "AUTH_REQUIRED"
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 0.615385,
+        "approximate": false,
+        "memberCount": 2,
+        "excludedCount": 1,
+        "excludedReasons": { "antigravity": "not_signed_in" },
+        "worst": null
+      }
+    },
+    {
+      "id": "e5_aging_reading",
+      "description": "E5: Reading between staleAfter (5m) and H (6h for weekly) is aging -> approximate=true",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T22:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 1,
+        "approximate": true,
+        "memberCount": 2,
+        "excludedCount": 0,
+        "worst": null
+      }
+    },
+    {
+      "id": "e7_rolled_over",
+      "description": "E7: Reading whose resetAt <= now is excluded with reason=rolled_over instead of over-burning",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T23:59:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T20:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 90,
+              "remainingPercent": 10,
+              "resetAt": "2026-11-26T23:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 0.5,
+        "approximate": false,
+        "memberCount": 1,
+        "excludedCount": 1,
+        "excludedReasons": { "codex": "rolled_over" },
+        "worst": null
+      }
+    },
+    {
+      "id": "e13_low_coverage_insufficient",
+      "description": "E13: coverage < 0.5 sets aggregate status to insufficient",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "price",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true },
+          { "providerId": "antigravity", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "unauthenticated",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [],
+          "errorCode": "AUTH_REQUIRED"
+        },
+        {
+          "provider": "antigravity",
+          "status": "unavailable",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "agy-cli-print",
+          "windows": [],
+          "errorCode": "BINARY_NOT_FOUND"
+        }
+      ],
+      "expected": {
+        "status": "insufficient",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 0.307692,
+        "approximate": false,
+        "memberCount": 1,
+        "excludedCount": 2,
+        "worst": null
+      }
+    },
+    {
+      "id": "e14_single_effective",
+      "description": "E14: Only one member configured and valid -> singleEffective=true",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "price",
+        "members": [{ "providerId": "codex", "included": true }]
+      },
+      "snapshots": [
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 30,
+              "remainingPercent": 70,
+              "resetAt": "2026-12-01T20:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.7,
+        "expectedRemaining": 0.690476,
+        "delta": -0.009524,
+        "coverage": 1,
+        "approximate": false,
+        "singleEffective": true,
+        "memberCount": 1,
+        "excludedCount": 0,
+        "worst": null
+      }
+    },
+    {
+      "id": "weight_price_vs_equal_price",
+      "description": "Price-weighted vs equal-weighted divergence on identical readings (mimo $14 vs claude $200)",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "price",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "mimo", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 80,
+              "remainingPercent": 20,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "mimo",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "xiaomi-token-plan",
+          "windows": [
+            {
+              "windowId": "monthly.token_plan",
+              "usedPercent": 10,
+              "remainingPercent": 90,
+              "resetAt": "2026-12-12T00:00:00.000Z",
+              "windowSeconds": 2592000,
+              "durationSource": "catalog",
+              "cadence": "monthly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "too_fast",
+        "remaining": 0.245794,
+        "expectedRemaining": 0.5,
+        "delta": 0.254206,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 2,
+        "excludedCount": 0,
+        "worst": { "providerId": "claude", "kind": "too_fast" }
+      }
+    },
+    {
+      "id": "weight_price_vs_equal_equal",
+      "description": "Same readings under equal weights -> R=0.55, P=0.50, delta=-0.05 (under)",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "mimo", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 80,
+              "remainingPercent": 20,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "mimo",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "xiaomi-token-plan",
+          "windows": [
+            {
+              "windowId": "monthly.token_plan",
+              "usedPercent": 10,
+              "remainingPercent": 90,
+              "resetAt": "2026-12-12T00:00:00.000Z",
+              "windowSeconds": 2592000,
+              "durationSource": "catalog",
+              "cadence": "monthly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "under",
+        "remaining": 0.55,
+        "expectedRemaining": 0.5,
+        "delta": -0.05,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 2,
+        "excludedCount": 0,
+        "worst": { "providerId": "claude", "kind": "too_fast" }
+      }
+    },
+    {
+      "id": "mixed_weekly_and_monthly_28d",
+      "description": "§4.4 mixed weekly + monthly in 28-day month (Feb 2026, billingDay=1) without dividing by 4",
+      "now": "2026-02-15T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [
+          { "providerId": "codex", "included": true },
+          { "providerId": "mimo", "billingDay": 1, "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-02-15T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-02-18T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "mimo",
+          "status": "ok",
+          "fetchedAt": "2026-02-15T00:00:00.000Z",
+          "source": "xiaomi-token-plan",
+          "windows": [
+            {
+              "windowId": "monthly.token_plan",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": null,
+              "windowSeconds": 2419200,
+              "durationSource": "catalog",
+              "cadence": "monthly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 2,
+        "excludedCount": 0,
+        "worst": null
+      }
+    },
+    {
+      "id": "mixed_weekly_and_monthly_31d",
+      "description": "§4.4 mixed weekly + monthly in 31-day month (Oct 2026, billingDay=1) without dividing by 4",
+      "now": "2026-10-16T12:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [
+          { "providerId": "codex", "included": true },
+          { "providerId": "mimo", "billingDay": 1, "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-10-16T12:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-10-20T00:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "mimo",
+          "status": "ok",
+          "fetchedAt": "2026-10-16T12:00:00.000Z",
+          "source": "xiaomi-token-plan",
+          "windows": [
+            {
+              "windowId": "monthly.token_plan",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": null,
+              "windowSeconds": 2678400,
+              "durationSource": "catalog",
+              "cadence": "monthly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 2,
+        "excludedCount": 0,
+        "worst": null
+      }
+    },
+    {
+      "id": "e19_session_horizon_monthly_na",
+      "description": "E19: In session horizon, monthly-only plan is notApplicable and does not reduce coverage",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "session",
+        "weightMode": "price",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true },
+          { "providerId": "mimo", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "session.5h",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-27T02:30:00.000Z",
+              "windowSeconds": 18000,
+              "durationSource": "catalog",
+              "cadence": "session",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "primary",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-27T02:30:00.000Z",
+              "windowSeconds": 18000,
+              "durationSource": "provider",
+              "cadence": "session",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "mimo",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "xiaomi-token-plan",
+          "windows": [
+            {
+              "windowId": "monthly.token_plan",
+              "usedPercent": 40,
+              "remainingPercent": 60,
+              "resetAt": "2026-12-12T00:00:00.000Z",
+              "windowSeconds": 2592000,
+              "durationSource": "catalog",
+              "cadence": "monthly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 2,
+        "excludedCount": 0,
+        "notApplicable": ["mimo"],
+        "worst": null
+      }
+    },
+    {
+      "id": "many_providers_seven",
+      "description": "E22: N=7 providers mixed in one portfolio",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [
+          { "providerId": "claude", "included": true },
+          { "providerId": "codex", "included": true },
+          { "providerId": "antigravity", "included": true },
+          { "providerId": "opencodego", "included": true },
+          { "providerId": "glm", "included": true },
+          { "providerId": "mimo", "included": true },
+          { "providerId": "grok", "included": true }
+        ]
+      },
+      "snapshots": [
+        {
+          "provider": "claude",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "claude-oauth-usage",
+          "windows": [
+            {
+              "windowId": "weekly.all",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "antigravity",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "agy-cli-print",
+          "windows": [
+            {
+              "windowId": "gemini.weekly",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "family"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "opencodego",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "opencode-go-api",
+          "windows": [
+            {
+              "windowId": "monthly",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-12-12T00:00:00.000Z",
+              "windowSeconds": 2592000,
+              "durationSource": "catalog",
+              "cadence": "monthly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "glm",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "zhipu-open-balance",
+          "windows": [
+            {
+              "windowId": "weekly",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "mimo",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "xiaomi-token-plan",
+          "windows": [
+            {
+              "windowId": "monthly.token_plan",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-12-12T00:00:00.000Z",
+              "windowSeconds": 2592000,
+              "durationSource": "catalog",
+              "cadence": "monthly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        },
+        {
+          "provider": "grok",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "xai-api",
+          "windows": [
+            {
+              "windowId": "weekly",
+              "usedPercent": 50,
+              "remainingPercent": 50,
+              "resetAt": "2026-11-30T12:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "catalog",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 0.5,
+        "expectedRemaining": 0.5,
+        "delta": 0,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 7,
+        "excludedCount": 0,
+        "worst": null
+      }
+    },
+    {
+      "id": "corner_e0_u0",
+      "description": "Corner case e=0, u=0: R=1, P=1, delta=0",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [{ "providerId": "codex", "included": true }]
+      },
+      "snapshots": [
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 0,
+              "remainingPercent": 100,
+              "resetAt": "2026-12-04T00:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "on_pace",
+        "remaining": 1,
+        "expectedRemaining": 1,
+        "delta": 0,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 1,
+        "excludedCount": 0,
+        "worst": null
+      }
+    },
+    {
+      "id": "corner_e0_u1",
+      "description": "Corner case e=0, u=1: R=0, P=1, delta=+1 (exhausted)",
+      "now": "2026-11-27T00:00:00.000Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [{ "providerId": "codex", "included": true }]
+      },
+      "snapshots": [
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-27T00:00:00.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 100,
+              "remainingPercent": 0,
+              "resetAt": "2026-12-04T00:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "exhausted",
+        "remaining": 0,
+        "expectedRemaining": 1,
+        "delta": 1,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 1,
+        "excludedCount": 0,
+        "worst": { "providerId": "codex", "kind": "exhausted" }
+      }
+    },
+    {
+      "id": "corner_e1_u0",
+      "description": "Corner case e≈1, u=0 (1ms before reset): R=1, P≈0, delta≈-1 (under)",
+      "now": "2026-11-26T23:59:59.999Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [{ "providerId": "codex", "included": true }]
+      },
+      "snapshots": [
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T23:59:59.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 0,
+              "remainingPercent": 100,
+              "resetAt": "2026-11-27T00:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "under",
+        "remaining": 1,
+        "expectedRemaining": 0,
+        "delta": -1,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 1,
+        "excludedCount": 0,
+        "worst": null
+      }
+    },
+    {
+      "id": "corner_e1_u1",
+      "description": "Corner case e≈1, u=1 (1ms before reset): R=0, P≈0, delta≈0 (exhausted)",
+      "now": "2026-11-26T23:59:59.999Z",
+      "portfolio": {
+        "id": "default",
+        "horizon": "budget",
+        "weightMode": "equal",
+        "members": [{ "providerId": "codex", "included": true }]
+      },
+      "snapshots": [
+        {
+          "provider": "codex",
+          "status": "ok",
+          "fetchedAt": "2026-11-26T23:59:59.000Z",
+          "source": "codex-app-server",
+          "windows": [
+            {
+              "windowId": "secondary",
+              "usedPercent": 100,
+              "remainingPercent": 0,
+              "resetAt": "2026-11-27T00:00:00.000Z",
+              "windowSeconds": 604800,
+              "durationSource": "provider",
+              "cadence": "weekly",
+              "scope": "all"
+            }
+          ],
+          "errorCode": null
+        }
+      ],
+      "expected": {
+        "status": "exhausted",
+        "remaining": 0,
+        "expectedRemaining": 0,
+        "delta": 0,
+        "coverage": 1,
+        "approximate": false,
+        "memberCount": 1,
+        "excludedCount": 0,
+        "worst": { "providerId": "codex", "kind": "exhausted" }
+      }
+    }
+  ]
+}

@@ -49,9 +49,13 @@ describe("Provider Adapter Abstraction", () => {
     expect(snapshot.windows).toHaveLength(3);
     expect(snapshot.windows[0]?.windowId).toBe("session.rolling");
     expect(snapshot.windows[0]?.usedPercent).toBe(12);
+    expect(snapshot.windows[0]?.windowSeconds).toBe(18000);
+    expect(snapshot.windows[0]?.durationSource).toBe("catalog");
     expect(snapshot.windows[1]?.windowId).toBe("weekly");
     expect(snapshot.windows[1]?.usedPercent).toBe(45);
+    expect(snapshot.windows[1]?.windowSeconds).toBe(604800);
     expect(snapshot.windows[2]?.windowId).toBe("monthly");
+    expect(snapshot.windows[2]?.windowSeconds).toBe(2592000);
   });
 
   it("parses DeepSeek balance payload into typed QuotaBalance items", async () => {

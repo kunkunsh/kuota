@@ -3,7 +3,7 @@ import { parseCodexRateLimits } from "./protocol.js";
 import { requestCodexRateLimits } from "./transport.js";
 
 describe("parseCodexRateLimits", () => {
-  it("parses the primary and secondary Codex subscription windows", () => {
+  it("parses the primary and secondary Codex subscription windows with windowDurationMins", () => {
     const snapshot = parseCodexRateLimits(
       {
         rateLimits: {
@@ -25,15 +25,40 @@ describe("parseCodexRateLimits", () => {
         usedPercent: 25,
         remainingPercent: 75,
         resetAt: new Date(1794000000 * 1000).toISOString(),
+        windowSeconds: 18000,
+        durationSource: "provider",
+        cadence: "session",
+        scope: "all",
       },
       {
         windowId: "secondary",
         usedPercent: 55,
         remainingPercent: 45,
         resetAt: new Date(1794500000 * 1000).toISOString(),
+        windowSeconds: 604800,
+        durationSource: "provider",
+        cadence: "weekly",
+        scope: "all",
       },
     ]);
     expect(snapshot.planType).toBe("pro");
+  });
+
+  it("prefers rateLimitsByLimitId.codex when provided by newer Codex CLI", () => {
+    const snapshot = parseCodexRateLimits({
+      rateLimitsByLimitId: {
+        codex: {
+          planType: "pro",
+          primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1794000000 },
+          secondary: { usedPercent: 80, windowDurationMins: 10080, resetsAt: 1794500000 },
+        },
+      },
+    });
+    expect(snapshot.status).toBe("ok");
+    expect(snapshot.planType).toBe("pro");
+    expect(snapshot.windows[1]?.windowId).toBe("secondary");
+    expect(snapshot.windows[1]?.windowSeconds).toBe(604800);
+    expect(snapshot.windows[1]?.durationSource).toBe("provider");
   });
 
   it("marks malformed percentage partial and unknown, not 0 remaining", () => {
