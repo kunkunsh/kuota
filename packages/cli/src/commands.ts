@@ -25,6 +25,7 @@ import {
   builtInProviders,
   isProviderId,
   readAll,
+  readAllWithAccounts,
   readConfigSync,
   type QuotaProvider,
 } from "@kuota/providers";
@@ -98,7 +99,7 @@ function hasBinary(name: string): boolean {
 export async function runCli(
   args: readonly string[],
   output: CliOutput = processOutput,
-  providers: readonly QuotaProvider[] = builtInProviders(),
+  providersArg?: readonly QuotaProvider[],
   startTui: () => Promise<void> = async () => {
     const module = await import("@kuota/tui");
     return module.startTui();
@@ -106,6 +107,9 @@ export async function runCli(
   runtime: CliRuntime = {},
   agentUsageService?: AgentUsageService,
 ): Promise<number> {
+  const providers = providersArg ?? builtInProviders();
+  const readSnapshots = (ids: readonly ProviderId[]) =>
+    providersArg ? readAll(ids, providers) : readAllWithAccounts(ids, providers);
   let exitCode = 0;
 
   const status = Command.make(
@@ -124,7 +128,7 @@ export async function runCli(
         const ids: ProviderId[] = selector
           ? [selector as ProviderId]
           : PROVIDER_METADATA.map((item) => item.id);
-        const snapshots = yield* readAll(ids, providers);
+        const snapshots = yield* readSnapshots(ids);
         if (json) output.writeStdout(JSON.stringify(envelope(snapshots)));
         else output.writeStdout(snapshots.map(showHuman).join("\n"));
       }),
@@ -324,7 +328,14 @@ export async function runCli(
           return;
         }
 
-        const snapshots = yield* readAll(requestedIds, providers);
+        const snapshots = yield* readSnapshots(requestedIds);
+        const accountOverrides = (savedConfig.accounts ?? []).map((acc) => ({
+          providerId: acc.provider,
+          accountId: acc.id,
+          ...(acc.monthlyPriceUsd !== undefined ? { monthlyPriceUsd: acc.monthlyPriceUsd } : {}),
+          ...(acc.billingDay !== undefined ? { billingDay: acc.billingDay } : {}),
+          ...(acc.included !== undefined ? { included: acc.included } : {}),
+        }));
         const basePortfolio = savedConfig.portfolio
           ? {
               ...savedConfig.portfolio,
@@ -338,7 +349,7 @@ export async function runCli(
                   }))
                 : savedConfig.portfolio.members,
             }
-          : createDefaultPortfolio(snapshots);
+          : createDefaultPortfolio(snapshots, { overrides: accountOverrides });
 
         const portfolio = {
           ...basePortfolio,

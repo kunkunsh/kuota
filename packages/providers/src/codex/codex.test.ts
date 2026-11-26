@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseCodexRateLimits } from "./protocol.js";
+import { Effect } from "effect";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseCodexRateLimits, parseCodexSessionRateLimits } from "./protocol.js";
+import { readCodex } from "./index.js";
 import { requestCodexRateLimits } from "./transport.js";
 
 describe("parseCodexRateLimits", () => {
@@ -129,5 +134,54 @@ describe("requestCodexRateLimits", () => {
     await expect(
       requestCodexRateLimits({ binary: "/this/kuota-binary-does-not-exist", timeoutMs: 500 }),
     ).rejects.toMatchObject({ code: "BINARY_NOT_FOUND" });
+  });
+
+  it("falls back to isolated CODEX_HOME session token_count logs and attaches account metadata", async () => {
+    const codexHome = await mkdtemp(join(tmpdir(), "kuota-codex-home-"));
+    try {
+      const sessDir = join(codexHome, "sessions", "2026", "11", "27");
+      await mkdir(sessDir, { recursive: true });
+      await writeFile(
+        join(sessDir, "rollout-test.jsonl"),
+        JSON.stringify({
+          timestamp: "2026-11-27T05:00:00.000Z",
+          type: "event_msg",
+          payload: {
+            type: "token_count",
+            rate_limits: {
+              limit_id: "codex",
+              plan_type: "pro",
+              primary: { used_percent: 40, window_minutes: 300, resets_at: 1795750000 },
+              secondary: { used_percent: 72, window_minutes: 10080, resets_at: 1796200000 },
+              credits: { has_credits: true, unlimited: false, balance: "120.5" },
+            },
+          },
+        }) + "\n",
+      );
+
+      const parsed = parseCodexSessionRateLimits({
+        primary: { used_percent: 40, window_minutes: 300, resets_at: 1795750000 },
+      });
+      expect(parsed?.windows[0]?.windowSeconds).toBe(18000);
+
+      const snap = await Effect.runPromise(
+        readCodex({
+          binary: "/this/kuota-binary-does-not-exist",
+          codexHome,
+          accountId: "work",
+          accountLabel: "Work Pro",
+        }),
+      );
+      expect(snap.source).toBe("codex-session-log");
+      expect(snap.accountId).toBe("work");
+      expect(snap.accountLabel).toBe("Work Pro");
+      expect(snap.planType).toBe("pro");
+      expect(snap.windows.map((w) => [w.windowId, w.remainingPercent, w.windowSeconds])).toEqual([
+        ["primary", 60, 18000],
+        ["secondary", 28, 604800],
+      ]);
+    } finally {
+      await rm(codexHome, { recursive: true, force: true });
+    }
   });
 });

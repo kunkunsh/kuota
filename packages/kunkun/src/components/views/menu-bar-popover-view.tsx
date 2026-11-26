@@ -263,7 +263,13 @@ export function MenuBarPopoverView({
 
   const selectedSnapshot = React.useMemo(() => {
     if (activeTab === "overview") return null;
-    return activeSnapshots.find((s) => s.provider === activeTab) || activeSnapshots[0];
+    return (
+      activeSnapshots.find(
+        (s) => (s.accountId ? `${s.provider}:${s.accountId}` : s.provider) === activeTab,
+      ) ||
+      activeSnapshots.find((s) => s.provider === activeTab) ||
+      activeSnapshots[0]
+    );
   }, [activeSnapshots, activeTab]);
 
   const now = new Date();
@@ -463,18 +469,20 @@ export function MenuBarPopoverView({
           </button>
 
           {activeSnapshots.map((snap) => {
-            const isSelected = activeTab === snap.provider;
+            const snapKey = snap.accountId ? `${snap.provider}:${snap.accountId}` : snap.provider;
+            const isSelected = activeTab === snapKey;
             const pMeta = getProviderMeta(snap.provider);
+            const label = snap.accountLabel ?? snap.accountId;
             const isExhausted =
               snap.windows.some((w) => (w.remainingPercent ?? 100) <= 0) ||
               snap.errorCode === "QUOTA_EXHAUSTED";
 
             return (
               <button
-                key={snap.provider}
+                key={snapKey}
                 type="button"
-                onClick={() => setActiveTab(snap.provider)}
-                title={`${pMeta.name} (${pMeta.defaultPlan})`}
+                onClick={() => setActiveTab(snapKey)}
+                title={`${pMeta.name}${label ? ` · ${label}` : ""} (${snap.planType || pMeta.defaultPlan})`}
                 className={cn(
                   "relative flex shrink-0 items-center space-x-1.5 rounded-[8px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                   isSelected
@@ -483,7 +491,7 @@ export function MenuBarPopoverView({
                 )}
               >
                 <ProviderIcon provider={snap.provider} size={14} />
-                <span>{pMeta.shortName}</span>
+                <span>{label ? `${pMeta.shortName}·${label}` : pMeta.shortName}</span>
                 {isExhausted && (
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--danger)]" />
                 )}
@@ -810,11 +818,16 @@ export function MenuBarPopoverView({
                     (mainWin?.remainingPercent != null && mainWin.remainingPercent <= 0) ||
                     snap.errorCode === "QUOTA_EXHAUSTED";
 
+                  const snapKey = snap.accountId
+                    ? `${snap.provider}:${snap.accountId}`
+                    : snap.provider;
+                  const accLabel = snap.accountLabel ?? snap.accountId;
+
                   return (
                     <div
-                      key={snap.provider}
+                      key={snapKey}
                       onClick={() => {
-                        setActiveTab(snap.provider);
+                        setActiveTab(snapKey);
                         setSearchQuery("");
                       }}
                       className="flex cursor-pointer items-center justify-between rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 transition-colors hover:border-[var(--app-border-strong)] hover:bg-[var(--app-raised)]"
@@ -823,7 +836,7 @@ export function MenuBarPopoverView({
                         <ProviderIcon provider={snap.provider} size={17} />
                         <div className="min-w-0">
                           <div className="truncate text-xs font-semibold text-[var(--app-text)]">
-                            {pMeta.shortName}
+                            {accLabel ? `${pMeta.shortName} · ${accLabel}` : pMeta.shortName}
                           </div>
                           <div className="truncate text-[10px] text-[var(--app-text-tertiary)]">
                             {snap.planType || pMeta.defaultPlan}

@@ -250,6 +250,8 @@ export interface AgyOptions {
   binary?: string;
   timeoutMs?: number;
   maxOutputBytes?: number;
+  accountId?: string;
+  accountLabel?: string;
 }
 
 /** No new account login. Existing agy credentials only, guarded from browser launch and auto-update. */
@@ -284,14 +286,23 @@ export function readAntigravity(options: AgyOptions = {}): Effect.Effect<QuotaSn
         },
       );
       try {
-        return parseAntigravityUsageReport(JSON.parse(text));
+        const snap = parseAntigravityUsageReport(JSON.parse(text));
+        return {
+          ...snap,
+          ...(options.accountId ? { accountId: options.accountId } : {}),
+          ...(options.accountLabel ? { accountLabel: options.accountLabel } : {}),
+        };
       } catch {
         throw new AgyProbeError("PROTOCOL_ERROR");
       }
     } catch (error) {
       const code = error instanceof AgyProbeError ? error.code : "CLI_FAILED";
       const status = code === "AUTH_REQUIRED" ? "unauthenticated" : "unavailable";
-      return makeUnavailableSnapshot("antigravity", code, status);
+      return {
+        ...makeUnavailableSnapshot("antigravity", code, status),
+        ...(options.accountId ? { accountId: options.accountId } : {}),
+        ...(options.accountLabel ? { accountLabel: options.accountLabel } : {}),
+      };
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

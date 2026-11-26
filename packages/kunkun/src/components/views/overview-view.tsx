@@ -6,6 +6,7 @@ import { AggregateBar } from "../aggregate-bar.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { cn } from "../../lib/utils.js";
 import {
+  aggregateProviderPool,
   aggregateQuota,
   computeWeeklyEquivalent,
   createDefaultPortfolio,
@@ -232,6 +233,9 @@ export function OverviewView({
   // K-5 fix: all React hooks unconditionally at the top level
   const [filter, setFilter] = React.useState<"all" | "subscription" | "balance">("all");
   const [cardView, setCardView] = React.useState<"single" | "multi">("multi");
+  const [groupMode, setGroupMode] = React.useState<"account" | "pool">(() =>
+    readStoredJson<"account" | "pool">("kuota_overview_group_mode", "pool"),
+  );
   const [horizon, setHorizon] = React.useState<QuotaHorizon>(() =>
     readStoredJson<QuotaHorizon>("kuota_portfolio_horizon", "budget"),
   );
@@ -346,6 +350,15 @@ export function OverviewView({
   const handleWeightModeChange = (next: WeightMode) => {
     setWeightMode(next);
     persistPortfolioPrefs(horizon, next, billingDays);
+  };
+
+  const handleGroupModeChange = (next: "account" | "pool") => {
+    setGroupMode(next);
+    try {
+      localStorage.setItem("kuota_overview_group_mode", JSON.stringify(next));
+    } catch {
+      // ignore
+    }
   };
 
   const handleBillingDayChange = (providerId: string, day: number) => {
@@ -516,6 +529,31 @@ export function OverviewView({
             ))}
           </div>
 
+          {/* Per-Account / Pool segmented toggle */}
+          <div className="inline-flex rounded-[9px] border border-[var(--app-border)] bg-[var(--app-track)] p-0.5 text-xs">
+            {(
+              [
+                { id: "pool", label: isZh ? "Pool 池化" : "Pool" },
+                { id: "account", label: isZh ? "分账号" : "Per-Account" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={groupMode === item.id}
+                onClick={() => handleGroupModeChange(item.id)}
+                className={cn(
+                  "rounded-[7px] px-2.5 py-1 transition-colors cursor-pointer",
+                  groupMode === item.id
+                    ? "bg-[var(--app-surface)] text-[var(--app-text)] shadow-[0_0_0_1px_var(--app-border-strong)] font-medium"
+                    : "text-[var(--app-text-muted)] hover:text-[var(--app-text)]",
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
           {/* Single / Multi-window segmented toggle */}
           <div className="inline-flex rounded-[9px] border border-[var(--app-border)] bg-[var(--app-track)] p-0.5 text-xs">
             {(
@@ -586,7 +624,7 @@ export function OverviewView({
         onSelectProvider={onSelectProvider}
       />
 
-      {/* (2) Provider Cards Grid (adaptive >= 300px, arbitrary N providers) */}
+      {/* (2) Provider Cards Grid (Per-Account or Multi-Account Provider Pool, >= 300px) */}
       {filteredSnapshots.length === 0 ? (
         <div className="rounded-[14px] border border-[var(--app-border)] bg-[var(--app-surface)] p-8 text-center">
           <p className="text-sm text-[var(--app-text-muted)]">
@@ -605,421 +643,615 @@ export function OverviewView({
           aria-label={isZh ? "订阅与余额" : "Providers"}
           className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]"
         >
-          {filteredSnapshots.map((snapshot, idx) => {
-            const providerId = snapshot.provider;
-            const meta = getProviderMeta(providerId);
-            const brandColor = getProviderBrandColor(providerId, resolvedTheme, idx);
-            const sortedWindows = sortWindowsForDisplay(snapshot.windows);
-            const hasBalance = Boolean(snapshot.balance && snapshot.balance.balances.length > 0);
-            const isBalancePriority = isBalanceFirst(snapshot);
+          {(() => {
+            const renderSnapshotCard = (snapshot: QuotaSnapshot, idx: number) => {
+              const providerId = snapshot.provider;
+              const snapKey = snapshot.accountId
+                ? `${providerId}:${snapshot.accountId}`
+                : providerId;
+              const accountSuffix = snapshot.accountLabel ?? snapshot.accountId;
+              const meta = getProviderMeta(providerId);
+              const brandColor = getProviderBrandColor(providerId, resolvedTheme, idx);
+              const sortedWindows = sortWindowsForDisplay(snapshot.windows);
+              const hasBalance = Boolean(snapshot.balance && snapshot.balance.balances.length > 0);
+              const isBalancePriority = isBalanceFirst(snapshot);
 
-            // Signed-out / empty state card (E2/E3)
-            if (
-              snapshot.errorCode === "SCOPE_USAGE_READ_REQUIRED" ||
-              (!hasBalance && sortedWindows.length === 0)
-            ) {
+              // Signed-out / empty state card (E2/E3)
+              if (
+                snapshot.errorCode === "SCOPE_USAGE_READ_REQUIRED" ||
+                (!hasBalance && sortedWindows.length === 0)
+              ) {
+                return (
+                  <Card
+                    key={snapKey}
+                    onClick={() => onSelectProvider?.(providerId)}
+                    className="cursor-pointer transition-colors hover:border-[var(--app-border-strong)]"
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex items-center gap-2.5">
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-raised)]">
+                          <ProviderIcon provider={providerId} size={15} />
+                        </span>
+                        <div className="min-w-0 truncate text-sm font-semibold">
+                          {meta.shortName}
+                          {accountSuffix ? ` · ${accountSuffix}` : ""}{" "}
+                          <span className="font-normal text-[var(--app-text-tertiary)]">
+                            · {snapshot.source}
+                          </span>
+                        </div>
+                        <span
+                          className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--app-text-tertiary)]"
+                          title={snapshot.status}
+                        />
+                      </div>
+                      <div className="mt-3 text-xs text-[var(--app-text-muted)]">
+                        {snapshot.errorCode === "SCOPE_USAGE_READ_REQUIRED"
+                          ? isZh
+                            ? "需要 api.usage.read 权限以读取账单"
+                            : "Requires api.usage.read scope for billing"
+                          : isZh
+                            ? `未登录或无可用读数 (${snapshot.errorCode ?? snapshot.status})`
+                            : `Unavailable (${snapshot.errorCode ?? snapshot.status})`}
+                      </div>
+                      <div className="kuota-hatch mt-2.5 h-1.5 rounded-full bg-[var(--app-track)]" />
+                      <div className="mt-3 flex items-center justify-between border-t border-[var(--app-border)] pt-2.5 text-[11px] text-[var(--app-text-tertiary)]">
+                        <span>{isZh ? "未计入综合" : "Excluded from aggregate"}</span>
+                        <span className="rounded-[8px] border border-[var(--app-border-strong)] bg-[var(--app-raised)] px-2 py-0.5 text-[var(--app-text)]">
+                          {isZh ? "去连接" : "Connect"}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              }
+
+              // Pure Balance Provider (E21)
+              if (isBalancePriority && hasBalance && snapshot.balance) {
+                const sortedBalances = [...snapshot.balance.balances].sort((a, b) => {
+                  if (a.totalBalance > 0 && b.totalBalance <= 0) return -1;
+                  if (b.totalBalance > 0 && a.totalBalance <= 0) return 1;
+                  return Math.abs(b.totalBalance) - Math.abs(a.totalBalance);
+                });
+                const primaryBalance = sortedBalances[0];
+                const hasFunded = sortedBalances.some(
+                  (b) => b.totalBalance > (b.currency === "CNY" ? 7 : 1),
+                );
+
+                return (
+                  <Card
+                    key={snapKey}
+                    onClick={() => onSelectProvider?.(providerId)}
+                    className="cursor-pointer transition-colors hover:border-[var(--app-border-strong)]"
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex items-center gap-2.5">
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-raised)]">
+                          <ProviderIcon provider={providerId} size={15} />
+                        </span>
+                        <div className="min-w-0 truncate text-sm font-semibold">
+                          {meta.shortName}
+                          {accountSuffix ? ` · ${accountSuffix}` : ""}{" "}
+                          <span className="font-normal text-[var(--app-text-tertiary)]">
+                            · {isZh ? "余额" : "Wallet"}
+                          </span>
+                        </div>
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                          style={{
+                            color: brandColor,
+                            backgroundColor: `color-mix(in srgb, ${brandColor} 16%, transparent)`,
+                          }}
+                        >
+                          {meta.defaultPlan}
+                        </span>
+                        <span
+                          className={cn(
+                            "ml-auto h-2 w-2 shrink-0 rounded-full",
+                            hasFunded ? "bg-[var(--ok)]" : "bg-[var(--warn)]",
+                          )}
+                        />
+                      </div>
+
+                      <div className="mt-3 flex items-baseline justify-between gap-2 tabular-nums">
+                        <span className="text-2xl font-bold tracking-tight">
+                          {primaryBalance?.usage != null && primaryBalance.totalBalance === 0
+                            ? `$${primaryBalance.usage.toFixed(2)}`
+                            : formatCurrencyAmount(
+                                primaryBalance?.totalBalance,
+                                primaryBalance?.currency,
+                              )}
+                        </span>
+                        <span className="text-[11px] text-[var(--app-text-tertiary)]">
+                          {primaryBalance?.currency ?? "USD"} ·{" "}
+                          {hasFunded ? (isZh ? "可用" : "Funded") : isZh ? "余额偏低" : "Low"}
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 space-y-1 rounded-[9px] border border-[var(--app-border)] bg-[var(--app-raised)] px-2.5 py-2 text-[11px] tabular-nums">
+                        {sortedBalances.map((b) => (
+                          <div key={b.currency} className="flex items-center justify-between">
+                            <span className="text-[var(--app-text-muted)]">{b.currency}</span>
+                            <span className="font-semibold text-[var(--app-text)]">
+                              {formatCurrencyAmount(b.totalBalance, b.currency)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between border-t border-[var(--app-border)] pt-2.5 text-[11px] text-[var(--app-text-tertiary)]">
+                        <span>
+                          {formatRelativeAge(now.getTime() - Date.parse(snapshot.fetchedAt), lang)}
+                        </span>
+                        <span>{isZh ? "纯余额（不进综合）" : "Pay-as-you-go"}</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              }
+
+              // Subscription & Hybrid Cards
+              const picked = selectPortfolioWindow(snapshot, horizon);
+              const mainWindow =
+                picked.kind === "window"
+                  ? picked.window
+                  : picked.kind === "composite_family"
+                    ? picked.windows[0]!
+                    : sortedWindows[0]!;
+              const otherWindows = sortedWindows.filter((w) => w.windowId !== mainWindow?.windowId);
+              const memberBillingDay = billingDays[providerId] ?? null;
+              const mainPace = mainWindow
+                ? computeWindowPaceForView(mainWindow, snapshot, now, memberBillingDay)
+                : null;
+
+              const isNAInSession =
+                horizon === "session" &&
+                selectPortfolioWindow(snapshot, "session").kind === "not_applicable";
+
+              const dotColor =
+                mainPace?.freshness === "aging"
+                  ? "bg-[var(--warn)]"
+                  : mainPace?.status === "exhausted"
+                    ? "bg-[var(--danger)]"
+                    : "bg-[var(--ok)]";
+
+              const weeklyEq =
+                mainWindow &&
+                mainPace?.windowSeconds &&
+                mainPace.windowSeconds > 8 * 86_400 &&
+                mainPace.elapsedFraction !== null
+                  ? computeWeeklyEquivalent(
+                      mainPace.used,
+                      mainPace.elapsedFraction,
+                      mainPace.windowSeconds,
+                    )
+                  : null;
+
+              const renderWindowRow = (
+                w: QuotaWindow,
+                p: WindowPaceResult | null,
+                minor: boolean,
+              ) => {
+                const resetMs = w.resetAt ? Date.parse(w.resetAt) - now.getTime() : null;
+                const remStr =
+                  p === null
+                    ? "—"
+                    : `${p.freshness === "aging" ? "≤" : ""}${formatFractionPercent(p.remaining)}%`;
+                const numCls =
+                  p?.status === "exhausted" || p?.status === "too_fast"
+                    ? "text-[var(--danger)]"
+                    : p?.status === "fast"
+                      ? "text-[var(--warn)]"
+                      : "text-[var(--app-text)]";
+
+                return (
+                  <div
+                    key={w.windowId}
+                    className={minor ? "mt-2.5" : "mt-3"}
+                    title={formatPaceTooltip(w, p, lang)}
+                  >
+                    <div
+                      className={cn(
+                        "flex items-baseline gap-2 tabular-nums",
+                        minor ? "mb-1" : "mb-1.5",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          minor
+                            ? "text-xs font-medium text-[var(--app-text-muted)]"
+                            : "text-[13px] font-semibold text-[var(--app-text)]",
+                        )}
+                      >
+                        {formatWindowLabel(w.windowId, w.scopeLabel)}
+                      </span>
+                      <span className="text-xs text-[var(--app-text-tertiary)]">
+                        {p?.status === "idle"
+                          ? isZh
+                            ? "未开始"
+                            : "Not started"
+                          : w.resetAt
+                            ? `⟳ ${formatRemainingDuration(resetMs)}${w.resetInferred ? (isZh ? " 推" : " est.") : ""}`
+                            : memberBillingDay != null && w.cadence === "monthly"
+                              ? `⟳ ${formatRemainingDuration(
+                                  Date.parse(
+                                    resolveMonthlyBillingWindow(memberBillingDay, now)?.resetAt ??
+                                      "",
+                                  ) - now.getTime(),
+                                )}`
+                              : isZh
+                                ? "无重置时间"
+                                : "No reset time"}
+                      </span>
+                      <span
+                        className={cn(
+                          "ml-auto font-semibold",
+                          minor ? "text-xs" : "text-[15px]",
+                          numCls,
+                        )}
+                      >
+                        {remStr} {isZh ? "剩余" : "left"}
+                      </span>
+                    </div>
+                    <PacedProgress
+                      remainingPercent={p ? p.remaining * 100 : w.remainingPercent}
+                      idealRemainingPercent={p?.idealRemainingPercent ?? null}
+                      quality={p?.quality ?? "inferred"}
+                      freshness={p?.freshness ?? "fresh"}
+                      notStarted={p?.status === "idle"}
+                      fillColor={brandColor}
+                      heightClass={minor ? "h-[3px]" : "h-[6px]"}
+                      showLegend={false}
+                      lang={lang}
+                    />
+                  </div>
+                );
+              };
+
+              const ageMs = Math.max(0, now.getTime() - Date.parse(snapshot.fetchedAt));
+              const hasCreditsTag =
+                Boolean(snapshot.credits?.hasCredits) || Boolean(snapshot.resetCredits);
+
               return (
                 <Card
-                  key={providerId}
+                  key={snapKey}
                   onClick={() => onSelectProvider?.(providerId)}
                   className="cursor-pointer transition-colors hover:border-[var(--app-border-strong)]"
                 >
                   <CardContent className="p-4">
-                    <div className="flex items-center gap-2.5">
+                    {/* Card Header */}
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-raised)]">
                         <ProviderIcon provider={providerId} size={15} />
                       </span>
-                      <div className="min-w-0 truncate text-sm font-semibold">
-                        {meta.shortName}{" "}
+                      <div className="min-w-0 truncate text-sm font-semibold text-[var(--app-text)]">
+                        {meta.shortName}
+                        {accountSuffix ? ` · ${accountSuffix}` : ""}{" "}
                         <span className="font-normal text-[var(--app-text-tertiary)]">
                           · {snapshot.source}
                         </span>
                       </div>
                       <span
-                        className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[var(--app-text-tertiary)]"
-                        title={snapshot.status}
-                      />
-                    </div>
-                    <div className="mt-3 text-xs text-[var(--app-text-muted)]">
-                      {snapshot.errorCode === "SCOPE_USAGE_READ_REQUIRED"
-                        ? isZh
-                          ? "需要 api.usage.read 权限以读取账单"
-                          : "Requires api.usage.read scope for billing"
-                        : isZh
-                          ? `未登录或无可用读数 (${snapshot.errorCode ?? snapshot.status})`
-                          : `Unavailable (${snapshot.errorCode ?? snapshot.status})`}
-                    </div>
-                    <div className="kuota-hatch mt-2.5 h-1.5 rounded-full bg-[var(--app-track)]" />
-                    <div className="mt-3 flex items-center justify-between border-t border-[var(--app-border)] pt-2.5 text-[11px] text-[var(--app-text-tertiary)]">
-                      <span>{isZh ? "未计入综合" : "Excluded from aggregate"}</span>
-                      <span className="rounded-[8px] border border-[var(--app-border-strong)] bg-[var(--app-raised)] px-2 py-0.5 text-[var(--app-text)]">
-                        {isZh ? "去连接" : "Connect"}
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            }
-
-            // Pure Balance Provider (E21)
-            if (isBalancePriority && hasBalance && snapshot.balance) {
-              const sortedBalances = [...snapshot.balance.balances].sort((a, b) => {
-                if (a.totalBalance > 0 && b.totalBalance <= 0) return -1;
-                if (b.totalBalance > 0 && a.totalBalance <= 0) return 1;
-                return Math.abs(b.totalBalance) - Math.abs(a.totalBalance);
-              });
-              const primaryBalance = sortedBalances[0];
-              const hasFunded = sortedBalances.some(
-                (b) => b.totalBalance > (b.currency === "CNY" ? 7 : 1),
-              );
-
-              return (
-                <Card
-                  key={providerId}
-                  onClick={() => onSelectProvider?.(providerId)}
-                  className="cursor-pointer transition-colors hover:border-[var(--app-border-strong)]"
-                >
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-2.5">
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-raised)]">
-                        <ProviderIcon provider={providerId} size={15} />
-                      </span>
-                      <div className="min-w-0 truncate text-sm font-semibold">
-                        {meta.shortName}{" "}
-                        <span className="font-normal text-[var(--app-text-tertiary)]">
-                          · {isZh ? "余额" : "Wallet"}
-                        </span>
-                      </div>
-                      <span
-                        className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
                         style={{
                           color: brandColor,
                           backgroundColor: `color-mix(in srgb, ${brandColor} 16%, transparent)`,
                         }}
                       >
-                        {meta.defaultPlan}
+                        {snapshot.planType || meta.defaultPlan}
                       </span>
+                      {hasCreditsTag && (
+                        <span className="shrink-0 rounded-full border border-[var(--app-border-strong)] bg-[var(--app-raised)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--app-text-muted)]">
+                          +credits
+                        </span>
+                      )}
                       <span
-                        className={cn(
-                          "ml-auto h-2 w-2 shrink-0 rounded-full",
-                          hasFunded ? "bg-[var(--ok)]" : "bg-[var(--warn)]",
-                        )}
+                        className={cn("ml-auto h-2 w-2 shrink-0 rounded-full", dotColor)}
+                        title={
+                          mainPace?.freshness === "aging"
+                            ? isZh
+                              ? "读数稍旧"
+                              : "Aging reading"
+                            : isZh
+                              ? "实时"
+                              : "Live"
+                        }
                       />
                     </div>
 
-                    <div className="mt-3 flex items-baseline justify-between gap-2 tabular-nums">
-                      <span className="text-2xl font-bold tracking-tight">
-                        {primaryBalance?.usage != null && primaryBalance.totalBalance === 0
-                          ? `$${primaryBalance.usage.toFixed(2)}`
-                          : formatCurrencyAmount(
-                              primaryBalance?.totalBalance,
-                              primaryBalance?.currency,
-                            )}
-                      </span>
-                      <span className="text-[11px] text-[var(--app-text-tertiary)]">
-                        {primaryBalance?.currency ?? "USD"} ·{" "}
-                        {hasFunded ? (isZh ? "可用" : "Funded") : isZh ? "余额偏低" : "Low"}
-                      </span>
-                    </div>
+                    {/* Primary Window */}
+                    {mainWindow && renderWindowRow(mainWindow, mainPace, false)}
 
-                    <div className="mt-2.5 space-y-1 rounded-[9px] border border-[var(--app-border)] bg-[var(--app-raised)] px-2.5 py-2 text-[11px] tabular-nums">
-                      {sortedBalances.map((b) => (
-                        <div key={b.currency} className="flex items-center justify-between">
-                          <span className="text-[var(--app-text-muted)]">{b.currency}</span>
-                          <span className="font-semibold text-[var(--app-text)]">
-                            {formatCurrencyAmount(b.totalBalance, b.currency)}
+                    {/* Read-only Weekly Equivalent for Monthly Plans (§4.4) */}
+                    {weeklyEq && (
+                      <div className="mt-2 text-[11px] text-[var(--app-text-tertiary)] tabular-nums">
+                        {isZh
+                          ? `折合成周：已用 ≈${weeklyEq.usedWeeks.toFixed(1)} 周的量 · 时间过了 ${weeklyEq.elapsedWeeks.toFixed(1)} 周（一个周期 ${weeklyEq.cycleWeeks.toFixed(1)} 周）`
+                          : `Weekly eq: ≈${weeklyEq.usedWeeks.toFixed(1)}w used · ${weeklyEq.elapsedWeeks.toFixed(1)}w elapsed (${weeklyEq.cycleWeeks.toFixed(1)}w cycle)`}
+                      </div>
+                    )}
+
+                    {/* Monthly Billing Day Prompt (E20) when resetAt is missing */}
+                    {mainWindow &&
+                      mainWindow.cadence === "monthly" &&
+                      !mainWindow.resetAt &&
+                      memberBillingDay == null && (
+                        <div
+                          className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-raised)] px-2.5 py-1.5 text-[11px]"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="text-[var(--app-text-muted)]">
+                            {isZh ? "填写账单日以显示节奏：" : "Billing day for pace:"}
                           </span>
+                          <select
+                            aria-label={`${meta.shortName} billing day`}
+                            defaultValue=""
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              if (val >= 1 && val <= 31) handleBillingDayChange(providerId, val);
+                            }}
+                            className="rounded border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-1.5 py-0.5 text-[11px] text-[var(--app-text)]"
+                          >
+                            <option value="">{isZh ? "选择日期" : "Day"}</option>
+                            {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                      ))}
-                    </div>
+                      )}
 
-                    <div className="mt-3 flex items-center justify-between border-t border-[var(--app-border)] pt-2.5 text-[11px] text-[var(--app-text-tertiary)]">
-                      <span>
-                        {formatRelativeAge(now.getTime() - Date.parse(snapshot.fetchedAt), lang)}
+                    {/* Pace Status + Linear Extrapolation Forecast */}
+                    {mainWindow && mainPace && (
+                      <div className="mt-2 text-xs text-[var(--app-text-tertiary)]">
+                        <span
+                          className={cn(
+                            "font-semibold",
+                            mainPace.status === "exhausted" || mainPace.status === "too_fast"
+                              ? "text-[var(--danger)]"
+                              : mainPace.status === "fast"
+                                ? "text-[var(--warn)]"
+                                : "text-[var(--app-text-muted)]",
+                          )}
+                        >
+                          {formatPaceStatusLabel(mainPace.status, lang)}
+                          {mainPace.delta !== null &&
+                          mainPace.status !== "just_reset" &&
+                          mainPace.status !== "idle" &&
+                          mainPace.status !== "exhausted"
+                            ? ` (${formatPaceDeltaLabel(mainPace.delta, lang)})`
+                            : ""}
+                        </span>{" "}
+                        · {formatLinearForecast(mainWindow, mainPace, now, lang)}
+                      </div>
+                    )}
+
+                    {/* Multi-window sub-rows */}
+                    {cardView === "multi" &&
+                      otherWindows.map((w) =>
+                        renderWindowRow(
+                          w,
+                          computeWindowPaceForView(w, snapshot, now, memberBillingDay),
+                          true,
+                        ),
+                      )}
+
+                    {/* Card Footer */}
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--app-border)] pt-2.5 text-[11px] text-[var(--app-text-tertiary)] tabular-nums">
+                      <span className="truncate">
+                        {formatRelativeAge(ageMs, lang)}
+                        {mainPace?.freshness === "aging"
+                          ? isZh
+                            ? " · 旧读数是剩余的上界"
+                            : " · Upper bound (aging)"
+                          : ""}
+                        {isNAInSession
+                          ? isZh
+                            ? " · 没有 5h 限制，不计入会话综合"
+                            : " · No 5h limit"
+                          : ""}
                       </span>
-                      <span>{isZh ? "纯余额（不进综合）" : "Pay-as-you-go"}</span>
+                      <span className="shrink-0">
+                        {cardView === "multi"
+                          ? isZh
+                            ? `${sortedWindows.length} 个窗口`
+                            : `${sortedWindows.length} windows`
+                          : otherWindows.length > 0
+                            ? isZh
+                              ? `另有 ${otherWindows.length} 个窗口`
+                              : `+${otherWindows.length} more`
+                            : ""}
+                      </span>
                     </div>
                   </CardContent>
                 </Card>
               );
+            };
+
+            if (groupMode === "account") {
+              return filteredSnapshots.map((snap, idx) => renderSnapshotCard(snap, idx));
             }
 
-            // Subscription & Hybrid Cards
-            const picked = selectPortfolioWindow(snapshot, horizon);
-            const mainWindow =
-              picked.kind === "window"
-                ? picked.window
-                : picked.kind === "composite_family"
-                  ? picked.windows[0]!
-                  : sortedWindows[0]!;
-            const otherWindows = sortedWindows.filter((w) => w.windowId !== mainWindow?.windowId);
-            const memberBillingDay = billingDays[providerId] ?? null;
-            const mainPace = mainWindow
-              ? computeWindowPaceForView(mainWindow, snapshot, now, memberBillingDay)
-              : null;
+            // Pool mode: group providers having >1 configured account into a Provider Pool card
+            const groups = new Map<string, QuotaSnapshot[]>();
+            for (const snap of filteredSnapshots) {
+              const list = groups.get(snap.provider) ?? [];
+              list.push(snap);
+              groups.set(snap.provider, list);
+            }
 
-            const isNAInSession =
-              horizon === "session" &&
-              selectPortfolioWindow(snapshot, "session").kind === "not_applicable";
-
-            const dotColor =
-              mainPace?.freshness === "aging"
-                ? "bg-[var(--warn)]"
-                : mainPace?.status === "exhausted"
-                  ? "bg-[var(--danger)]"
-                  : "bg-[var(--ok)]";
-
-            const weeklyEq =
-              mainWindow &&
-              mainPace?.windowSeconds &&
-              mainPace.windowSeconds > 8 * 86_400 &&
-              mainPace.elapsedFraction !== null
-                ? computeWeeklyEquivalent(
-                    mainPace.used,
-                    mainPace.elapsedFraction,
-                    mainPace.windowSeconds,
-                  )
-                : null;
-
-            const renderWindowRow = (
-              w: QuotaWindow,
-              p: WindowPaceResult | null,
-              minor: boolean,
-            ) => {
-              const resetMs = w.resetAt ? Date.parse(w.resetAt) - now.getTime() : null;
-              const remStr =
-                p === null
-                  ? "—"
-                  : `${p.freshness === "aging" ? "≤" : ""}${formatFractionPercent(p.remaining)}%`;
-              const numCls =
-                p?.status === "exhausted" || p?.status === "too_fast"
+            return Array.from(groups.entries()).map(([providerId, groupSnaps], idx) => {
+              if (groupSnaps.length === 1) {
+                return renderSnapshotCard(groupSnaps[0]!, idx);
+              }
+              const meta = getProviderMeta(providerId);
+              const brandColor = getProviderBrandColor(providerId, resolvedTheme, idx);
+              const poolAgg = aggregateProviderPool(groupSnaps, providerId, portfolio, now);
+              const statusColor =
+                poolAgg.status === "exhausted" || poolAgg.status === "too_fast"
                   ? "text-[var(--danger)]"
-                  : p?.status === "fast"
+                  : poolAgg.status === "fast"
                     ? "text-[var(--warn)]"
                     : "text-[var(--app-text)]";
 
               return (
-                <div
-                  key={w.windowId}
-                  className={minor ? "mt-2.5" : "mt-3"}
-                  title={formatPaceTooltip(w, p, lang)}
+                <Card
+                  key={`pool:${providerId}`}
+                  onClick={() => handleGroupModeChange("account")}
+                  className="cursor-pointer transition-colors hover:border-[var(--app-border-strong)]"
                 >
-                  <div
-                    className={cn(
-                      "flex items-baseline gap-2 tabular-nums",
-                      minor ? "mb-1" : "mb-1.5",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        minor
-                          ? "text-xs font-medium text-[var(--app-text-muted)]"
-                          : "text-[13px] font-semibold text-[var(--app-text)]",
-                      )}
-                    >
-                      {formatWindowLabel(w.windowId, w.scopeLabel)}
-                    </span>
-                    <span className="text-xs text-[var(--app-text-tertiary)]">
-                      {p?.status === "idle"
-                        ? isZh
-                          ? "未开始"
-                          : "Not started"
-                        : w.resetAt
-                          ? `⟳ ${formatRemainingDuration(resetMs)}`
-                          : memberBillingDay != null && w.cadence === "monthly"
-                            ? `⟳ ${formatRemainingDuration(
-                                Date.parse(
-                                  resolveMonthlyBillingWindow(memberBillingDay, now)?.resetAt ?? "",
-                                ) - now.getTime(),
-                              )}`
-                            : isZh
-                              ? "无重置时间"
-                              : "No reset time"}
-                    </span>
-                    <span
-                      className={cn(
-                        "ml-auto font-semibold",
-                        minor ? "text-xs" : "text-[15px]",
-                        numCls,
-                      )}
-                    >
-                      {remStr} {isZh ? "剩余" : "left"}
-                    </span>
-                  </div>
-                  <PacedProgress
-                    remainingPercent={p ? p.remaining * 100 : w.remainingPercent}
-                    idealRemainingPercent={p?.idealRemainingPercent ?? null}
-                    quality={p?.quality ?? "inferred"}
-                    freshness={p?.freshness ?? "fresh"}
-                    notStarted={p?.status === "idle"}
-                    fillColor={brandColor}
-                    heightClass={minor ? "h-[3px]" : "h-[6px]"}
-                    showLegend={false}
-                    lang={lang}
-                  />
-                </div>
-              );
-            };
-
-            const ageMs = Math.max(0, now.getTime() - Date.parse(snapshot.fetchedAt));
-            const hasCreditsTag =
-              Boolean(snapshot.credits?.hasCredits) || Boolean(snapshot.resetCredits);
-
-            return (
-              <Card
-                key={providerId}
-                onClick={() => onSelectProvider?.(providerId)}
-                className="cursor-pointer transition-colors hover:border-[var(--app-border-strong)]"
-              >
-                <CardContent className="p-4">
-                  {/* Card Header */}
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-raised)]">
-                      <ProviderIcon provider={providerId} size={15} />
-                    </span>
-                    <div className="min-w-0 truncate text-sm font-semibold text-[var(--app-text)]">
-                      {meta.shortName}{" "}
-                      <span className="font-normal text-[var(--app-text-tertiary)]">
-                        · {snapshot.source}
+                  <CardContent className="p-4">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] border border-[var(--app-border)] bg-[var(--app-raised)]">
+                        <ProviderIcon provider={providerId} size={15} />
                       </span>
-                    </div>
-                    <span
-                      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                      style={{
-                        color: brandColor,
-                        backgroundColor: `color-mix(in srgb, ${brandColor} 16%, transparent)`,
-                      }}
-                    >
-                      {snapshot.planType || meta.defaultPlan}
-                    </span>
-                    {hasCreditsTag && (
-                      <span className="shrink-0 rounded-full border border-[var(--app-border-strong)] bg-[var(--app-raised)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--app-text-muted)]">
-                        +credits
-                      </span>
-                    )}
-                    <span
-                      className={cn("ml-auto h-2 w-2 shrink-0 rounded-full", dotColor)}
-                      title={
-                        mainPace?.freshness === "aging"
-                          ? isZh
-                            ? "读数稍旧"
-                            : "Aging reading"
-                          : isZh
-                            ? "实时"
-                            : "Live"
-                      }
-                    />
-                  </div>
-
-                  {/* Primary Window */}
-                  {mainWindow && renderWindowRow(mainWindow, mainPace, false)}
-
-                  {/* Read-only Weekly Equivalent for Monthly Plans (§4.4) */}
-                  {weeklyEq && (
-                    <div className="mt-2 text-[11px] text-[var(--app-text-tertiary)] tabular-nums">
-                      {isZh
-                        ? `折合成周：已用 ≈${weeklyEq.usedWeeks.toFixed(1)} 周的量 · 时间过了 ${weeklyEq.elapsedWeeks.toFixed(1)} 周（一个周期 ${weeklyEq.cycleWeeks.toFixed(1)} 周）`
-                        : `Weekly eq: ≈${weeklyEq.usedWeeks.toFixed(1)}w used · ${weeklyEq.elapsedWeeks.toFixed(1)}w elapsed (${weeklyEq.cycleWeeks.toFixed(1)}w cycle)`}
-                    </div>
-                  )}
-
-                  {/* Monthly Billing Day Prompt (E20) when resetAt is missing */}
-                  {mainWindow &&
-                    mainWindow.cadence === "monthly" &&
-                    !mainWindow.resetAt &&
-                    memberBillingDay == null && (
-                      <div
-                        className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-raised)] px-2.5 py-1.5 text-[11px]"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <span className="text-[var(--app-text-muted)]">
-                          {isZh ? "填写账单日以显示节奏：" : "Billing day for pace:"}
+                      <div className="min-w-0 truncate text-sm font-semibold text-[var(--app-text)]">
+                        {meta.shortName}{" "}
+                        <span className="font-normal text-[var(--app-text-tertiary)]">
+                          · Pool ({groupSnaps.length} {isZh ? "账号" : "accounts"})
                         </span>
-                        <select
-                          aria-label={`${meta.shortName} billing day`}
-                          defaultValue=""
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            if (val >= 1 && val <= 31) handleBillingDayChange(providerId, val);
-                          }}
-                          className="rounded border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-1.5 py-0.5 text-[11px] text-[var(--app-text)]"
-                        >
-                          <option value="">{isZh ? "选择日期" : "Day"}</option>
-                          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
+                      </div>
+                      <span
+                        className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        style={{
+                          color: brandColor,
+                          backgroundColor: `color-mix(in srgb, ${brandColor} 16%, transparent)`,
+                        }}
+                      >
+                        {weightMode === "price"
+                          ? isZh
+                            ? "按月费"
+                            : "Weighted"
+                          : isZh
+                            ? "等权"
+                            : "Equal"}
+                      </span>
+                      <span
+                        className={cn(
+                          "ml-auto h-2 w-2 shrink-0 rounded-full",
+                          poolAgg.status === "exhausted" || poolAgg.status === "too_fast"
+                            ? "bg-[var(--danger)]"
+                            : poolAgg.status === "fast"
+                              ? "bg-[var(--warn)]"
+                              : "bg-[var(--ok)]",
+                        )}
+                      />
+                    </div>
+
+                    <div className="mt-3">
+                      <div className="mb-1.5 flex items-baseline gap-2 tabular-nums">
+                        <span className="text-[13px] font-semibold text-[var(--app-text)]">
+                          {isZh ? "Pool 汇总" : "Pooled Quota"}
+                        </span>
+                        <span className="text-xs text-[var(--app-text-tertiary)]">
+                          {isZh
+                            ? `匀速应剩 ${formatFractionPercent(poolAgg.expectedRemaining)}%`
+                            : `Ideal ${formatFractionPercent(poolAgg.expectedRemaining)}%`}
+                        </span>
+                        <span className={cn("ml-auto text-[15px] font-semibold", statusColor)}>
+                          {poolAgg.status === "insufficient"
+                            ? "—"
+                            : `${formatFractionPercent(poolAgg.remaining)}% ${isZh ? "剩余" : "left"}`}
+                        </span>
+                      </div>
+                      <PacedProgress
+                        remainingPercent={
+                          poolAgg.status === "insufficient" ? null : poolAgg.remaining * 100
+                        }
+                        idealRemainingPercent={
+                          poolAgg.status === "insufficient" ? null : poolAgg.expectedRemaining * 100
+                        }
+                        quality="exact"
+                        freshness={poolAgg.approximate ? "aging" : "fresh"}
+                        fillColor={brandColor}
+                        heightClass="h-[6px]"
+                        showLegend={false}
+                        lang={lang}
+                      />
+                    </div>
+
+                    {poolAgg.worst && (
+                      <div className="mt-2 text-[11px] text-[var(--warn)] tabular-nums">
+                        {isZh ? "最先告警：" : "Attention: "}
+                        <strong>
+                          {poolAgg.worst.accountLabel ?? poolAgg.worst.accountId ?? meta.shortName}
+                        </strong>{" "}
+                        ·{" "}
+                        {poolAgg.worst.kind === "exhausted"
+                          ? isZh
+                            ? `已耗尽（${formatRemainingDuration(poolAgg.worst.resetsAt - now.getTime())} 后恢复）`
+                            : `Exhausted (resets in ${formatRemainingDuration(poolAgg.worst.resetsAt - now.getTime())})`
+                          : isZh
+                            ? `超前 ${Math.round(poolAgg.worst.delta * 100)} 点`
+                            : `Too fast +${Math.round(poolAgg.worst.delta * 100)} pts`}
                       </div>
                     )}
 
-                  {/* Pace Status + Linear Extrapolation Forecast */}
-                  {mainWindow && mainPace && (
-                    <div className="mt-2 text-xs text-[var(--app-text-tertiary)]">
-                      <span
-                        className={cn(
-                          "font-semibold",
-                          mainPace.status === "exhausted" || mainPace.status === "too_fast"
-                            ? "text-[var(--danger)]"
-                            : mainPace.status === "fast"
-                              ? "text-[var(--warn)]"
-                              : "text-[var(--app-text-muted)]",
-                        )}
-                      >
-                        {formatPaceStatusLabel(mainPace.status, lang)}
-                        {mainPace.delta !== null &&
-                        mainPace.status !== "just_reset" &&
-                        mainPace.status !== "idle" &&
-                        mainPace.status !== "exhausted"
-                          ? ` (${formatPaceDeltaLabel(mainPace.delta, lang)})`
-                          : ""}
-                      </span>{" "}
-                      · {formatLinearForecast(mainWindow, mainPace, now, lang)}
+                    <div className="mt-3 space-y-2 border-t border-[var(--app-border)] pt-2.5">
+                      {groupSnaps.map((accSnap) => {
+                        const accPicked = selectPortfolioWindow(accSnap, horizon);
+                        const accWin =
+                          accPicked.kind === "window"
+                            ? accPicked.window
+                            : accPicked.kind === "composite_family"
+                              ? accPicked.windows[0]
+                              : accSnap.windows[0];
+                        const accPace = accWin
+                          ? computeWindowPaceForView(accWin, accSnap, now, billingDays[providerId])
+                          : null;
+                        const label = accSnap.accountLabel ?? accSnap.accountId ?? "Default";
+                        return (
+                          <div
+                            key={`${accSnap.provider}:${accSnap.accountId ?? "default"}`}
+                            className="space-y-1 text-xs tabular-nums"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-medium text-[var(--app-text-muted)]">
+                                {label}
+                                <span className="ml-1.5 text-[10px] text-[var(--app-text-tertiary)]">
+                                  {accSnap.planType || meta.defaultPlan}
+                                  {accWin?.resetAt
+                                    ? ` · ⟳ ${formatRemainingDuration(Date.parse(accWin.resetAt) - now.getTime())}`
+                                    : ""}
+                                </span>
+                              </span>
+                              <span className="shrink-0 font-semibold text-[var(--app-text)]">
+                                {accPace
+                                  ? `${formatFractionPercent(accPace.remaining)}%`
+                                  : accWin?.remainingPercent != null
+                                    ? `${accWin.remainingPercent}%`
+                                    : "—"}
+                              </span>
+                            </div>
+                            {accWin && (
+                              <PacedProgress
+                                remainingPercent={
+                                  accPace ? accPace.remaining * 100 : accWin.remainingPercent
+                                }
+                                idealRemainingPercent={accPace?.idealRemainingPercent ?? null}
+                                quality={accPace?.quality ?? "inferred"}
+                                freshness={accPace?.freshness ?? "fresh"}
+                                notStarted={accPace?.status === "idle"}
+                                fillColor={brandColor}
+                                heightClass="h-[3px]"
+                                showLegend={false}
+                                lang={lang}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  )}
 
-                  {/* Multi-window sub-rows */}
-                  {cardView === "multi" &&
-                    otherWindows.map((w) =>
-                      renderWindowRow(
-                        w,
-                        computeWindowPaceForView(w, snapshot, now, memberBillingDay),
-                        true,
-                      ),
-                    )}
-
-                  {/* Card Footer */}
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--app-border)] pt-2.5 text-[11px] text-[var(--app-text-tertiary)] tabular-nums">
-                    <span className="truncate">
-                      {formatRelativeAge(ageMs, lang)}
-                      {mainPace?.freshness === "aging"
-                        ? isZh
-                          ? " · 旧读数是剩余的上界"
-                          : " · Upper bound (aging)"
-                        : ""}
-                      {isNAInSession
-                        ? isZh
-                          ? " · 没有 5h 限制，不计入会话综合"
-                          : " · No 5h limit"
-                        : ""}
-                    </span>
-                    <span className="shrink-0">
-                      {cardView === "multi"
-                        ? isZh
-                          ? `${sortedWindows.length} 个窗口`
-                          : `${sortedWindows.length} windows`
-                        : otherWindows.length > 0
-                          ? isZh
-                            ? `另有 ${otherWindows.length} 个窗口`
-                            : `+${otherWindows.length} more`
-                          : ""}
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
+                    <div className="mt-3 flex items-center justify-between border-t border-[var(--app-border)] pt-2 text-[11px] text-[var(--app-text-tertiary)]">
+                      <span>{formatPaceStatusLabel(poolAgg.status, lang)}</span>
+                      <span>{isZh ? "点击拆分为单账号" : "Click for per-account view"}</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            });
+          })()}
         </section>
       )}
 

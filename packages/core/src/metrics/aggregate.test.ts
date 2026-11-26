@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import vectorsFile from "./quota-aggregate-vectors.json" with { type: "json" };
-import { aggregateQuota } from "./aggregate.js";
-import type { QuotaPortfolio } from "../portfolio.js";
+import { aggregateProviderPool, aggregateQuota, groupProviderPools } from "./aggregate.js";
+import { createDefaultPortfolio, type QuotaPortfolio } from "../portfolio.js";
 import type { QuotaSnapshot } from "../types.js";
 
 interface VectorExpected {
@@ -141,5 +141,112 @@ describe("aggregateQuota golden vectors", () => {
     expect(result.expectedRemaining).toBe(1);
     expect(result.delta).toBe(0);
     expect(result.members[0]?.status).toBe("idle");
+  });
+
+  it("supports multi-account Provider Pool and Total Pool via accountId + price weights", () => {
+    const now = new Date("2026-11-27T00:00:00.000Z");
+    const resetSoon = "2026-11-28T00:00:00.000Z"; // 1d left -> 6/7 elapsed -> expected = 1/7
+    const resetMid = "2026-11-30T12:00:00.000Z"; // 3.5d left -> 3.5/7 elapsed -> expected = 0.5
+    const snapshots: QuotaSnapshot[] = [
+      {
+        provider: "claude",
+        accountId: "personal",
+        accountLabel: "Personal Ultra",
+        planType: "max20x",
+        status: "ok",
+        fetchedAt: now.toISOString(),
+        source: "claude-oauth-usage",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 100,
+            remainingPercent: 0,
+            resetAt: resetSoon,
+            windowSeconds: 604800,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
+      },
+      {
+        provider: "claude",
+        accountId: "work",
+        accountLabel: "Work Pro",
+        planType: "pro",
+        status: "ok",
+        fetchedAt: now.toISOString(),
+        source: "claude-oauth-usage",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 40,
+            remainingPercent: 60,
+            resetAt: resetMid,
+            windowSeconds: 604800,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
+      },
+      {
+        provider: "codex",
+        accountId: "team-a",
+        accountLabel: "Team A",
+        planType: "pro",
+        status: "ok",
+        fetchedAt: now.toISOString(),
+        source: "codex-app-server",
+        windows: [
+          {
+            windowId: "secondary",
+            usedPercent: 20,
+            remainingPercent: 80,
+            resetAt: resetMid,
+            windowSeconds: 604800,
+            durationSource: "provider",
+            cadence: "weekly",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
+      },
+    ];
+
+    const portfolio = createDefaultPortfolio(snapshots, {
+      horizon: "budget",
+      weightMode: "price",
+      overrides: [
+        { providerId: "claude", accountId: "personal", monthlyPriceUsd: 200 },
+        { providerId: "claude", accountId: "work", monthlyPriceUsd: 20 },
+        { providerId: "codex", accountId: "team-a", monthlyPriceUsd: 200 },
+      ],
+    });
+    expect(portfolio.members).toHaveLength(3);
+
+    // 1. Single-provider Pool for Claude: weights 200/220 vs 20/220
+    const claudePool = aggregateProviderPool(snapshots, "claude", portfolio, now);
+    expect(claudePool.members).toHaveLength(2);
+    expect(claudePool.members[0]?.accountId).toBe("personal");
+    expect(claudePool.members[0]?.accountLabel).toBe("Personal Ultra");
+    expect(claudePool.members[0]?.weight).toBeCloseTo(200 / 220, 6);
+    expect(claudePool.members[1]?.weight).toBeCloseTo(20 / 220, 6);
+    expect(claudePool.remaining).toBeCloseTo((20 / 220) * 0.6, 6);
+    expect(claudePool.worst?.accountId).toBe("personal");
+    expect(claudePool.worst?.accountLabel).toBe("Personal Ultra");
+
+    // 2. Total multi-account Pool across all 3 accounts (200 + 20 + 200 = 420)
+    const totalPool = aggregateQuota(snapshots, portfolio, now);
+    expect(totalPool.members).toHaveLength(3);
+    expect(totalPool.coverage).toBeCloseTo(1, 6);
+    expect(totalPool.remaining).toBeCloseTo((20 * 0.6 + 200 * 0.8) / 420, 6);
+
+    // 3. groupProviderPools
+    const grouped = groupProviderPools(snapshots, portfolio, now);
+    expect(grouped.get("claude")?.members).toHaveLength(2);
+    expect(grouped.get("codex")?.members).toHaveLength(1);
   });
 });

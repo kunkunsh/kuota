@@ -247,9 +247,13 @@ export function createDefaultPortfolio(
     overrides?: readonly Partial<QuotaPortfolioMember>[];
   } = {},
 ): QuotaPortfolio {
+  const overrideByKey = new Map<string, Partial<QuotaPortfolioMember>>();
   const overrideByProvider = new Map<string, Partial<QuotaPortfolioMember>>();
   for (const item of options.overrides ?? []) {
-    if (item.providerId) overrideByProvider.set(item.providerId, item);
+    if (!item.providerId) continue;
+    const key = `${item.providerId}:${item.accountId ?? ""}`;
+    overrideByKey.set(key, item);
+    if (!item.accountId) overrideByProvider.set(item.providerId, item);
   }
 
   const members: QuotaPortfolioMember[] = [];
@@ -262,7 +266,7 @@ export function createDefaultPortfolio(
     const key = `${snap.provider}:${snap.accountId ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const ov = overrideByProvider.get(snap.provider);
+    const ov = overrideByKey.get(key) ?? overrideByProvider.get(snap.provider);
     members.push({
       providerId: snap.provider,
       ...(snap.accountId ? { accountId: snap.accountId } : {}),

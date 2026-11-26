@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -47,6 +48,8 @@ function validExpiry(value: unknown, now: number): boolean {
 
 const FIVE_HOURS_SEC = 5 * 3600;
 const SEVEN_DAYS_SEC = 7 * 24 * 3600;
+const FIVE_HOURS_MS = FIVE_HOURS_SEC * 1000;
+const SEVEN_DAYS_MS = SEVEN_DAYS_SEC * 1000;
 
 /** Claude API reports utilization (used percent), not remaining percent. */
 export function parseClaudeOAuthUsage(raw: unknown): QuotaSnapshot {
@@ -118,6 +121,17 @@ export function parseClaudeOAuthUsage(raw: unknown): QuotaSnapshot {
     scope: "model",
     scopeLabel: "Opus",
   });
+  for (const key of ["fable_weekly", "fable_seven_day", "seven_day_fable"]) {
+    if (validPercent(record(payload[key])?.utilization)) {
+      add("weekly.fable", payload[key], {
+        windowSeconds: SEVEN_DAYS_SEC,
+        cadence: "weekly",
+        scope: "model",
+        scopeLabel: "Fable",
+      });
+      break;
+    }
+  }
   for (const key of [
     "seven_day_routines",
     "seven_day_claude_routines",
@@ -184,12 +198,20 @@ export interface ClaudeOptions {
   /** Manually provided existing Claude Code OAuth token; never use Anthropic API keys here. */
   token?: string;
   credentialsFile?: string;
+  /** Isolated CLAUDE_CONFIG_DIR for multi-account support (e.g. ~/.kuota/accounts/claude/work). */
+  configDir?: string;
+  /** Optional plan-usage-history.json path override for deterministic testing. */
+  planUsageHistoryFile?: string;
+  /** Account identifier & display label for Multi-Account / Pool aggregation. */
+  accountId?: string;
+  accountLabel?: string;
+  /** Allow running `claude` CLI `/usage` PTY fallback when no `.credentials.json` is present. Zero Keychain reads. */
+  allowPtyFallback?: boolean;
+  /** Override `claude` binary path for CLI fallback. */
+  claudeBinary?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
-  /**
-   * Explicit opt-in for macOS Keychain lookup ("Claude Code-credentials").
-   * Defaults to config.claudeKeychainEnabled (default false, pending Owner D1 confirmation).
-   */
+  /** @deprecated Keychain reads are disabled per Owner no-keychain directive; ignored unless file/CLI absent and caller passes function mock. */
   readKeychain?: boolean;
 }
 
@@ -222,13 +244,23 @@ async function readBoundedResponse(response: Response): Promise<string> {
   }
 }
 
-async function resolveToken(options: ClaudeOptions): Promise<string | null> {
+async function resolveFileToken(options: ClaudeOptions): Promise<string | null> {
   if (options.token) return options.token.trim() || null;
 
-  // Explicit credentialsFile takes precedence over environment token
+  // Explicit credentialsFile takes precedence
   if (options.credentialsFile) {
     try {
       return extractClaudeOAuthToken(JSON.parse(await readFile(options.credentialsFile, "utf8")));
+    } catch {
+      return null;
+    }
+  }
+
+  // Isolated CLAUDE_CONFIG_DIR reads strictly its own `.credentials.json`
+  if (options.configDir) {
+    try {
+      const isolatedCreds = join(options.configDir, ".credentials.json");
+      return extractClaudeOAuthToken(JSON.parse(await readFile(isolatedCreds, "utf8")));
     } catch {
       return null;
     }
@@ -242,109 +274,381 @@ async function resolveToken(options: ClaudeOptions): Promise<string | null> {
     const token = extractClaudeOAuthToken(JSON.parse(await readFile(file, "utf8")));
     if (token) return token;
   } catch {
-    // Continue to optional Keychain lookup if enabled
-  }
-
-  const keychainOptIn =
-    options.readKeychain !== undefined
-      ? options.readKeychain
-      : readConfigSync().claudeKeychainEnabled === true;
-
-  if (keychainOptIn && process.platform === "darwin") {
-    try {
-      const { execFile } = await import("node:child_process");
-      const { promisify } = await import("node:util");
-      const execFileAsync = promisify(execFile);
-      const { stdout } = await execFileAsync(
-        "security",
-        ["find-generic-password", "-s", "Claude Code-credentials", "-w"],
-        { timeout: 2000, encoding: "utf8" },
-      );
-      if (stdout?.trim()) {
-        const token = extractClaudeOAuthToken(JSON.parse(stdout.trim()));
-        if (token) return token;
-      }
-    } catch {
-      // Keychain item not found or unavailable
-    }
+    // Zero macOS Keychain access: fall through to CLI PTY fallback / Claude Desktop history
   }
 
   return null;
 }
 
-async function tryReadLocalPlanUsage(): Promise<QuotaSnapshot | null> {
-  if (process.platform !== "darwin") return null;
-  const path = join(
-    homedir(),
-    "Library",
-    "Application Support",
-    "Claude",
-    "plan-usage-history.json",
-  );
-  try {
-    const raw = JSON.parse(await readFile(path, "utf8"));
-    if (Array.isArray(raw?.samples) && raw.samples.length > 0) {
-      for (let i = raw.samples.length - 1; i >= 0; i--) {
-        const s = raw.samples[i];
-        const u = record(s?.u);
-        if (u && (validPercent(u.fh) || validPercent(u.sd))) {
-          const windows: QuotaSnapshot["windows"][number][] = [];
-          if (validPercent(u.fh)) {
-            windows.push(
-              normalizeWindow({
-                windowId: "session.5h",
-                usedPercent: u.fh,
-                resetAt: null,
-                windowSeconds: FIVE_HOURS_SEC,
-                durationSource: "catalog",
-                cadence: "session",
-                scope: "all",
-              }),
-            );
-          }
-          if (validPercent(u.sd)) {
-            windows.push(
-              normalizeWindow({
-                windowId: "weekly.all",
-                usedPercent: u.sd,
-                resetAt: null,
-                windowSeconds: SEVEN_DAYS_SEC,
-                durationSource: "catalog",
-                cadence: "weekly",
-                scope: "all",
-              }),
-            );
-          }
-          if (windows.length > 0) {
-            return {
-              provider: "claude",
-              status: "ok",
-              fetchedAt: s.t ? new Date(s.t).toISOString() : new Date().toISOString(),
-              source: "claude-local-storage",
-              billingModel: "subscription",
-              windows,
-              errorCode: null,
-            };
-          }
+interface HistorySample {
+  t: number;
+  u: {
+    fh?: number;
+    sd?: number;
+    so?: number;
+    sn?: number;
+    xu?: number;
+  };
+}
+
+/**
+ * Infers Claude 5h `sessionEnd` and 7d `renewal` timestamps from Claude Desktop's
+ * `plan-usage-history.json` transition points (Vorssaint AgentClaudeAppUsage algorithm).
+ * Zero Keychain access and zero subprocess overhead.
+ */
+export function inferClaudePlanHistorySnapshot(
+  raw: unknown,
+  nowMs = Date.now(),
+  requestStartHints: readonly number[] = [],
+): QuotaSnapshot | null {
+  const obj = record(raw);
+  if (!obj || !Array.isArray(obj.samples) || obj.samples.length === 0) return null;
+
+  const samples: HistorySample[] = [];
+  for (const item of obj.samples) {
+    const s = record(item);
+    const t = typeof s?.t === "number" && Number.isFinite(s.t) ? s.t : NaN;
+    const u = record(s?.u);
+    if (!Number.isFinite(t) || !u) continue;
+    const parsedU: HistorySample["u"] = {};
+    if (validPercent(u.fh)) parsedU.fh = u.fh;
+    if (validPercent(u.sd)) parsedU.sd = u.sd;
+    if (validPercent(u.so)) parsedU.so = u.so;
+    if (validPercent(u.sn)) parsedU.sn = u.sn;
+    if (validPercent(u.xu)) parsedU.xu = u.xu;
+    if (
+      parsedU.fh !== undefined ||
+      parsedU.sd !== undefined ||
+      parsedU.so !== undefined ||
+      parsedU.sn !== undefined
+    ) {
+      samples.push({ t, u: parsedU });
+    }
+  }
+  if (samples.length === 0) return null;
+  samples.sort((a, b) => a.t - b.t);
+
+  const latest = samples[samples.length - 1]!;
+  // Latest reading per metric
+  let latestFhSample: HistorySample | null = null;
+  let latestSdSample: HistorySample | null = null;
+  let latestSonnetSample: HistorySample | null = null;
+  for (let i = samples.length - 1; i >= 0; i--) {
+    const s = samples[i]!;
+    if (!latestFhSample && s.u.fh !== undefined) latestFhSample = s;
+    if (!latestSdSample && s.u.sd !== undefined) latestSdSample = s;
+    if (!latestSonnetSample && (s.u.sn !== undefined || s.u.so !== undefined))
+      latestSonnetSample = s;
+    if (latestFhSample && latestSdSample && latestSonnetSample) break;
+  }
+
+  // 1. Infer 5h sessionEnd from recent contiguous active fh > 0 bracket
+  let inferred5hResetAt: string | null = null;
+  let sessionExpiredSinceSample = false;
+  if (latestFhSample) {
+    if ((latestFhSample.u.fh ?? 0) === 0) {
+      sessionExpiredSinceSample = true;
+    } else {
+      const idx = samples.lastIndexOf(latestFhSample);
+      let firstIdx = idx;
+      while (firstIdx > 0) {
+        const prev = samples[firstIdx - 1]!;
+        const curr = samples[firstIdx]!;
+        if ((prev.u.fh ?? 0) > 0 && curr.t - prev.t <= FIVE_HOURS_MS) {
+          firstIdx -= 1;
+        } else {
+          break;
         }
       }
+      const firstActive = samples[firstIdx]!;
+      const prevSample = firstIdx > 0 ? samples[firstIdx - 1]! : null;
+      let startMs = firstActive.t;
+      if (prevSample && firstActive.t - prevSample.t <= FIVE_HOURS_MS) {
+        const narrowed = requestStartHints.find(
+          (hint) => Number.isFinite(hint) && hint >= prevSample.t && hint <= firstActive.t,
+        );
+        startMs = narrowed ?? Math.round((prevSample.t + firstActive.t) / 2);
+      }
+      const sessionEndMs = startMs + FIVE_HOURS_MS;
+      if (sessionEndMs > nowMs) {
+        inferred5hResetAt = new Date(sessionEndMs).toISOString();
+      } else {
+        sessionExpiredSinceSample = true;
+      }
     }
-  } catch {
-    // Ignore missing or malformed local history
   }
+
+  // 2. Infer 7d renewal by scanning backward for > 1 percentage point drop in u.sd
+  let inferred7dResetAt: string | null = null;
+  const sdSamples = samples.filter(
+    (s): s is HistorySample & { u: { sd: number } } => s.u.sd !== undefined,
+  );
+  for (let i = sdSamples.length - 1; i > 0; i--) {
+    const curr = sdSamples[i]!;
+    const prev = sdSamples[i - 1]!;
+    if (prev.u.sd - curr.u.sd > 1) {
+      // Anchor renewal to transition midpoint, aligned to old sample hour-of-day as Vorssaint does
+      const transition = new Date(Math.round((prev.t + curr.t) / 2));
+      const oldDate = new Date(prev.t);
+      transition.setUTCHours(oldDate.getUTCHours(), 0, 0, 0);
+      let candidateMs = transition.getTime();
+      if (candidateMs < prev.t) candidateMs += SEVEN_DAYS_MS;
+      while (candidateMs <= Math.max(latest.t, nowMs - 60_000)) {
+        candidateMs += SEVEN_DAYS_MS;
+      }
+      if (candidateMs > nowMs && candidateMs - latest.t <= SEVEN_DAYS_MS * 2) {
+        inferred7dResetAt = new Date(candidateMs).toISOString();
+      }
+      break;
+    }
+  }
+
+  const windows: QuotaSnapshot["windows"][number][] = [];
+  if (latestFhSample?.u.fh !== undefined && nowMs - latestFhSample.t <= FIVE_HOURS_MS) {
+    const idle = sessionExpiredSinceSample || latestFhSample.u.fh === 0;
+    windows.push(
+      normalizeWindow({
+        windowId: "session.5h",
+        usedPercent: idle ? 0 : latestFhSample.u.fh,
+        resetAt: idle ? null : inferred5hResetAt,
+        ...(inferred5hResetAt && !idle ? { resetInferred: true } : {}),
+        ...(idle ? { notStarted: true } : {}),
+        windowSeconds: FIVE_HOURS_SEC,
+        durationSource: "catalog",
+        cadence: "session",
+        scope: "all",
+      }),
+    );
+  }
+
+  if (latestSdSample?.u.sd !== undefined) {
+    windows.push(
+      normalizeWindow({
+        windowId: "weekly.all",
+        usedPercent: latestSdSample.u.sd,
+        resetAt: inferred7dResetAt,
+        ...(inferred7dResetAt ? { resetInferred: true } : {}),
+        windowSeconds: SEVEN_DAYS_SEC,
+        durationSource: "catalog",
+        cadence: "weekly",
+        scope: "all",
+      }),
+    );
+  }
+
+  const narrowPercent = latestSonnetSample?.u.sn ?? latestSonnetSample?.u.so;
+  if (narrowPercent !== undefined) {
+    windows.push(
+      normalizeWindow({
+        windowId: "weekly.sonnet",
+        usedPercent: narrowPercent,
+        resetAt: inferred7dResetAt,
+        ...(inferred7dResetAt ? { resetInferred: true } : {}),
+        windowSeconds: SEVEN_DAYS_SEC,
+        durationSource: "catalog",
+        cadence: "weekly",
+        scope: "model",
+        scopeLabel: "Sonnet",
+      }),
+    );
+  }
+
+  if (windows.length === 0) return null;
+  const authoritativeSample = latestSdSample ?? latestFhSample ?? latest;
+  return {
+    provider: "claude",
+    status: "ok",
+    fetchedAt: new Date(authoritativeSample.t).toISOString(),
+    source: "claude-desktop-history",
+    billingModel: "subscription",
+    windows,
+    errorCode: null,
+  };
+}
+
+const ANSI_CSI_RE = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;?]*[ -/]*[@-~]`, "g");
+const ANSI_OSC_RE = new RegExp(
+  `${String.fromCharCode(0x1b)}\\][^${String.fromCharCode(0x07)}]*(?:${String.fromCharCode(0x07)}|${String.fromCharCode(0x1b)}\\\\)`,
+  "g",
+);
+
+/** Strips ANSI CSI/OSC sequences from PTY output. */
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_CSI_RE, " ").replace(ANSI_OSC_RE, " ");
+}
+
+function parsePercentLine(chunk: string): number | null {
+  const usedMatch = /(\d+(?:\.\d+)?)\s*%\s*used/i.exec(chunk);
+  if (usedMatch) return Number(usedMatch[1]);
+  const leftMatch = /(\d+(?:\.\d+)?)\s*%\s*(?:left|remaining)/i.exec(chunk);
+  if (leftMatch) return Number((100 - Number(leftMatch[1])).toFixed(2));
   return null;
 }
 
-/** Keychain read is opt-in (default OFF pending Owner D1). No credential refresh or browser sign-in. */
+/**
+ * Parses `claude` CLI `/usage` PTY screen text (session, weekly all/sonnet/opus/fable)
+ * cleanly without reading OS Keychain.
+ */
+export function parseClaudeCliUsageText(rawText: string, now = new Date()): QuotaSnapshot | null {
+  const clean = stripAnsi(rawText);
+  const windows: QuotaSnapshot["windows"][number][] = [];
+
+  const extractSection = (
+    headingRe: RegExp,
+    windowId: string,
+    meta: {
+      windowSeconds: number;
+      cadence: WindowCadence;
+      scope: WindowScope;
+      scopeLabel?: string;
+    },
+  ): void => {
+    const match = headingRe.exec(clean);
+    if (!match) return;
+    const snippet = clean.slice(match.index, match.index + 240);
+    const usedPercent = parsePercentLine(snippet);
+    if (usedPercent === null) return;
+    windows.push(
+      normalizeWindow({
+        windowId,
+        usedPercent,
+        resetAt: null,
+        windowSeconds: meta.windowSeconds,
+        durationSource: "catalog",
+        cadence: meta.cadence,
+        scope: meta.scope,
+        ...(meta.scopeLabel ? { scopeLabel: meta.scopeLabel } : {}),
+        ...(meta.cadence === "session" && usedPercent === 0 ? { notStarted: true } : {}),
+      }),
+    );
+  };
+
+  extractSection(/current\s+session/i, "session.5h", {
+    windowSeconds: FIVE_HOURS_SEC,
+    cadence: "session",
+    scope: "all",
+  });
+  extractSection(/current\s+week\s*\(\s*all\s+models\s*\)/i, "weekly.all", {
+    windowSeconds: SEVEN_DAYS_SEC,
+    cadence: "weekly",
+    scope: "all",
+  });
+  extractSection(/current\s+week\s*\(\s*sonnet[^)]*\)/i, "weekly.sonnet", {
+    windowSeconds: SEVEN_DAYS_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Sonnet",
+  });
+  extractSection(/current\s+week\s*\(\s*opus[^)]*\)/i, "weekly.opus", {
+    windowSeconds: SEVEN_DAYS_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Opus",
+  });
+  extractSection(/current\s+week\s*\(\s*fable[^)]*\)/i, "weekly.fable", {
+    windowSeconds: SEVEN_DAYS_SEC,
+    cadence: "weekly",
+    scope: "model",
+    scopeLabel: "Fable",
+  });
+
+  if (windows.length === 0) return null;
+  return {
+    provider: "claude",
+    status: "ok",
+    fetchedAt: now.toISOString(),
+    source: "claude-cli-pty",
+    billingModel: "subscription",
+    windows,
+    errorCode: null,
+  };
+}
+
+function probeClaudeCliUsage(options: ClaudeOptions): Promise<QuotaSnapshot | null> {
+  return new Promise((resolve) => {
+    const binary = options.claudeBinary ?? "claude";
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      ...(options.configDir ? { CLAUDE_CONFIG_DIR: options.configDir } : {}),
+    };
+    const isMac = process.platform === "darwin";
+    const cmd = isMac ? "/usr/bin/script" : binary;
+    const args = isMac
+      ? ["-q", "/dev/null", binary, "/usage", "--dangerously-skip-permissions"]
+      : ["/usage"];
+    let stdout = "";
+    let settled = false;
+    const child = spawn(cmd, args, { env, stdio: ["pipe", "pipe", "ignore"] });
+    const done = (snap: QuotaSnapshot | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!child.killed && child.exitCode === null) child.kill("SIGTERM");
+      resolve(snap);
+    };
+    const timer = setTimeout(
+      () => done(parseClaudeCliUsageText(stdout)),
+      options.timeoutMs ?? 6000,
+    );
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (stdout.length < 65_536) stdout += chunk.toString("utf8");
+      const parsed = parseClaudeCliUsageText(stdout);
+      if (parsed && parsed.windows.length >= 2) done(parsed);
+    });
+    child.once("error", () => done(null));
+    child.once("close", () => done(parseClaudeCliUsageText(stdout)));
+    setTimeout(() => {
+      try {
+        child.stdin?.write("\r");
+      } catch {}
+    }, 800);
+  });
+}
+
+async function tryReadLocalPlanUsage(options: ClaudeOptions): Promise<QuotaSnapshot | null> {
+  if (!options.planUsageHistoryFile && process.platform !== "darwin") return null;
+  const path =
+    options.planUsageHistoryFile ??
+    join(homedir(), "Library", "Application Support", "Claude", "plan-usage-history.json");
+  try {
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    return inferClaudePlanHistorySnapshot(raw);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Zero-Keychain Claude quota reader:
+ * 1) Explicit token / `<configDir>/.credentials.json` -> `/api/oauth/usage` (with Fable)
+ * 2) Optional `claude` CLI `/usage` PTY fallback when enabled
+ * 3) Default account fallback: Vorssaint `plan-usage-history.json` inference
+ */
 export function readClaude(options: ClaudeOptions = {}): Effect.Effect<QuotaSnapshot> {
   return Effect.promise(async () => {
-    const token = await resolveToken(options);
+    const withAccount = (snap: QuotaSnapshot): QuotaSnapshot => ({
+      ...snap,
+      ...(options.accountId ? { accountId: options.accountId } : {}),
+      ...(options.accountLabel ? { accountLabel: options.accountLabel } : {}),
+    });
+
+    const token = await resolveFileToken(options);
     if (!token) {
-      if (!options.credentialsFile && !options.token) {
-        const local = await tryReadLocalPlanUsage();
-        if (local) return local;
+      const cliFallbackEnabled =
+        options.allowPtyFallback ?? readConfigSync().claudeCliFallbackEnabled === true;
+      if (cliFallbackEnabled && !options.credentialsFile) {
+        const cliSnap = await probeClaudeCliUsage(options);
+        if (cliSnap) return withAccount(cliSnap);
       }
-      return makeUnavailableSnapshot("claude", "AUTH_REQUIRED", "unauthenticated");
+
+      if (
+        (!options.configDir && !options.credentialsFile && !options.token) ||
+        options.planUsageHistoryFile
+      ) {
+        const local = await tryReadLocalPlanUsage(options);
+        if (local) return withAccount(local);
+      }
+      return withAccount(makeUnavailableSnapshot("claude", "AUTH_REQUIRED", "unauthenticated"));
     }
 
     const controller = new AbortController();
@@ -371,23 +675,27 @@ export function readClaude(options: ClaudeOptions = {}): Effect.Effect<QuotaSnap
         response = await request(ENDPOINT, "claude-code/2.1.0");
       }
       if (response.status === 401)
-        return makeUnavailableSnapshot("claude", "AUTH_REQUIRED", "unauthenticated");
-      if (response.status === 429) return makeUnavailableSnapshot("claude", "RATE_LIMITED");
-      if (response.status !== 200) return makeUnavailableSnapshot("claude", "HTTP_ERROR");
+        return withAccount(makeUnavailableSnapshot("claude", "AUTH_REQUIRED", "unauthenticated"));
+      if (response.status === 429)
+        return withAccount(makeUnavailableSnapshot("claude", "RATE_LIMITED"));
+      if (response.status !== 200)
+        return withAccount(makeUnavailableSnapshot("claude", "HTTP_ERROR"));
       const content = await readBoundedResponse(response);
       try {
-        return parseClaudeOAuthUsage(JSON.parse(content));
+        return withAccount(parseClaudeOAuthUsage(JSON.parse(content)));
       } catch {
-        return makeUnavailableSnapshot("claude", "PROTOCOL_ERROR");
+        return withAccount(makeUnavailableSnapshot("claude", "PROTOCOL_ERROR"));
       }
     } catch (error) {
-      return makeUnavailableSnapshot(
-        "claude",
-        controller.signal.aborted
-          ? "TIMEOUT"
-          : error instanceof Error && error.message === "RESPONSE_TOO_LARGE"
-            ? "OUTPUT_TOO_LARGE"
-            : "NETWORK_ERROR",
+      return withAccount(
+        makeUnavailableSnapshot(
+          "claude",
+          controller.signal.aborted
+            ? "TIMEOUT"
+            : error instanceof Error && error.message === "RESPONSE_TOO_LARGE"
+              ? "OUTPUT_TOO_LARGE"
+              : "NETWORK_ERROR",
+        ),
       );
     } finally {
       clearTimeout(timer);

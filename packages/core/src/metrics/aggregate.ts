@@ -1,5 +1,6 @@
 import { resolveProviderMonthlyPriceUsd } from "../catalog.js";
 import {
+  createDefaultPortfolio,
   resolveMonthlyBillingWindow,
   selectPortfolioWindow,
   type QuotaHorizon,
@@ -39,6 +40,7 @@ export interface AggregateFamilySubEntry {
 export interface AggregateMemberResult {
   providerId: string;
   accountId?: string | null;
+  accountLabel?: string | null;
   windowId: string;
   rawWeight: number;
   weight: number;
@@ -59,6 +61,7 @@ export interface AggregateMemberResult {
 export interface AggregateExcludedMember {
   providerId: string;
   accountId?: string | null;
+  accountLabel?: string | null;
   rawWeight: number;
   share: number;
   reason: AggregateExcludedReason;
@@ -66,6 +69,8 @@ export interface AggregateExcludedMember {
 
 export interface AggregateWorstItem {
   providerId: string;
+  accountId?: string | null;
+  accountLabel?: string | null;
   kind: "exhausted" | "too_fast";
   remaining: number;
   delta: number;
@@ -103,7 +108,10 @@ function findMatchingSnapshot(
       (s) => s.provider === member.providerId && s.accountId === member.accountId,
     );
   }
-  return snapshots.find((s) => s.provider === member.providerId);
+  return (
+    snapshots.find((s) => s.provider === member.providerId && !s.accountId) ??
+    snapshots.find((s) => s.provider === member.providerId)
+  );
 }
 
 function resolveMemberWeight(
@@ -166,6 +174,7 @@ export function aggregateQuota(
       draftExcluded.push({
         providerId: member.providerId,
         ...(member.accountId ? { accountId: member.accountId } : {}),
+        ...(snap?.accountLabel ? { accountLabel: snap.accountLabel } : {}),
         rawWeight,
         reason,
       });
@@ -225,6 +234,7 @@ export function aggregateQuota(
         draftMembers.push({
           providerId: member.providerId,
           ...(member.accountId ? { accountId: member.accountId } : {}),
+          ...(snap.accountLabel ? { accountLabel: snap.accountLabel } : {}),
           windowId: win.windowId,
           rawWeight,
           weightEstimated,
@@ -255,6 +265,7 @@ export function aggregateQuota(
       draftMembers.push({
         providerId: member.providerId,
         ...(member.accountId ? { accountId: member.accountId } : {}),
+        ...(snap.accountLabel ? { accountLabel: snap.accountLabel } : {}),
         windowId: win.windowId,
         rawWeight,
         weightEstimated,
@@ -360,6 +371,7 @@ export function aggregateQuota(
     draftMembers.push({
       providerId: member.providerId,
       ...(member.accountId ? { accountId: member.accountId } : {}),
+      ...(snap.accountLabel ? { accountLabel: snap.accountLabel } : {}),
       windowId: selection.windowId,
       rawWeight,
       weightEstimated,
@@ -437,6 +449,8 @@ export function aggregateQuota(
     const first = exhaustedList[0]!;
     worst = {
       providerId: first.providerId,
+      ...(first.accountId ? { accountId: first.accountId } : {}),
+      ...(first.accountLabel ? { accountLabel: first.accountLabel } : {}),
       kind: "exhausted",
       remaining: first.remaining,
       delta: first.delta,
@@ -447,6 +461,8 @@ export function aggregateQuota(
     const first = tooFastList[0]!;
     worst = {
       providerId: first.providerId,
+      ...(first.accountId ? { accountId: first.accountId } : {}),
+      ...(first.accountLabel ? { accountLabel: first.accountLabel } : {}),
       kind: "too_fast",
       remaining: first.remaining,
       delta: first.delta,
@@ -470,4 +486,57 @@ export function aggregateQuota(
     notApplicable,
     worst,
   };
+}
+
+/**
+ * Computes a single-provider Pool aggregate across all configured accounts for `providerId`.
+ * Uses the exact same linear weighted R_pool / P_pool / Δ_pool formulas as `aggregateQuota`.
+ */
+export function aggregateProviderPool(
+  snapshots: readonly QuotaSnapshot[],
+  providerId: string,
+  portfolio: Pick<QuotaPortfolio, "horizon" | "weightMode" | "members"> | null = null,
+  now: Date = new Date(),
+  options: AggregateOptions = {},
+): QuotaAggregate {
+  const providerSnaps = snapshots.filter((s) => s.provider === providerId);
+  const poolMembers =
+    portfolio && portfolio.members.some((m) => m.providerId === providerId)
+      ? portfolio.members.filter((m) => m.providerId === providerId)
+      : createDefaultPortfolio(providerSnaps, {
+          horizon: portfolio?.horizon ?? "budget",
+          weightMode: portfolio?.weightMode ?? "price",
+        }).members;
+
+  return aggregateQuota(
+    providerSnaps,
+    {
+      id: `pool:${providerId}`,
+      horizon: portfolio?.horizon ?? "budget",
+      weightMode: portfolio?.weightMode ?? "price",
+      members: poolMembers,
+    },
+    now,
+    options,
+  );
+}
+
+/**
+ * Groups portfolio snapshots into per-provider Pool aggregates (`providerId -> QuotaAggregate`).
+ */
+export function groupProviderPools(
+  snapshots: readonly QuotaSnapshot[],
+  portfolio: QuotaPortfolio,
+  now: Date = new Date(),
+  options: AggregateOptions = {},
+): Map<string, QuotaAggregate> {
+  const providerIds = new Set<string>();
+  for (const m of portfolio.members) {
+    if (m.included) providerIds.add(m.providerId);
+  }
+  const pools = new Map<string, QuotaAggregate>();
+  for (const pid of providerIds) {
+    pools.set(pid, aggregateProviderPool(snapshots, pid, portfolio, now, options));
+  }
+  return pools;
 }

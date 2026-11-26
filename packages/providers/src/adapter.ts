@@ -96,13 +96,8 @@ export function defineHttpProvider(options: DefineHttpProviderOptions): Provider
               apiKey = configKey.trim();
             }
           }
-          // Only query macOS Keychain when explicitly requested or enabled in config (prevents 9x sync security storm)
-          const shouldQueryKeychain =
-            ctx?.readKeychain === true ||
-            (ctx?.env === undefined &&
-              (localConfig.keychainProviders?.[options.id] === true ||
-                localConfig.visibility?.[options.id] === true));
-          if (!apiKey && shouldQueryKeychain) {
+          // Never auto-probe macOS Keychain in background; only query if caller explicitly opts in.
+          if (!apiKey && ctx?.readKeychain === true) {
             const keychainKey = await readKeychainPassword(options.id);
             if (keychainKey && keychainKey.length > 0) {
               apiKey = keychainKey;

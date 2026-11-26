@@ -65,6 +65,20 @@ function formatPoints(delta: number): string {
   return `${pts > 0 ? "+" : "−"}${Math.abs(pts)}`;
 }
 
+function memberKey(m: { providerId: string; accountId?: string | null }): string {
+  return m.accountId ? `${m.providerId}:${m.accountId}` : m.providerId;
+}
+
+function memberLabel(m: {
+  providerId: string;
+  accountId?: string | null;
+  accountLabel?: string | null;
+}): string {
+  const shortName = getProviderMeta(m.providerId).shortName;
+  const suffix = m.accountLabel ?? m.accountId;
+  return suffix ? `${shortName} · ${suffix}` : shortName;
+}
+
 export function AggregateBar({
   aggregate,
   now = new Date(),
@@ -121,8 +135,8 @@ export function AggregateBar({
   // E22: Collapse smallest members into one neutral segment if > 6 members
   const stackedSegments = React.useMemo(() => {
     const segs = aggregate.members.map((m, idx) => ({
-      id: m.providerId,
-      label: getProviderMeta(m.providerId).shortName,
+      id: memberKey(m),
+      label: memberLabel(m),
       color: getProviderBrandColor(m.providerId, resolvedTheme, idx),
       widthPct: aggregate.coverage * m.weight * m.remaining * 100,
       aging: m.state === "aging",
@@ -446,13 +460,14 @@ export function AggregateBar({
                 <div className="mb-2 flex gap-1">
                   {aggregate.members.map((m, idx) => {
                     const flexVal = Math.max(0.02, aggregate.coverage * m.weight);
-                    const meta = getProviderMeta(m.providerId);
+                    const key = memberKey(m);
+                    const label = memberLabel(m);
                     const brandColor = getProviderBrandColor(m.providerId, resolvedTheme, idx);
                     const showLabel = aggregate.coverage * m.weight >= 0.08;
                     return (
                       <div
-                        key={m.providerId}
-                        onMouseEnter={() => setHoveredProviderId(m.providerId)}
+                        key={key}
+                        onMouseEnter={() => setHoveredProviderId(key)}
                         onMouseLeave={() => setHoveredProviderId(null)}
                         style={{ flex: flexVal }}
                         className="min-w-[10px]"
@@ -467,22 +482,20 @@ export function AggregateBar({
                           heightClass="h-1.5"
                         />
                         <div className="mt-1 truncate text-[10px] text-[var(--app-text-tertiary)]">
-                          {showLabel
-                            ? `${meta.shortName} · ${Math.round(m.weight * 100)}%`
-                            : "\u00a0"}
+                          {showLabel ? `${label} · ${Math.round(m.weight * 100)}%` : "\u00a0"}
                         </div>
                       </div>
                     );
                   })}
                   {aggregate.excluded.map((ex) => (
                     <div
-                      key={`ex-${ex.providerId}`}
+                      key={`ex-${memberKey(ex)}`}
                       style={{ flex: Math.max(0.02, ex.share) }}
                       className="min-w-[10px]"
                     >
                       <div className="kuota-hatch h-1.5 rounded-full bg-[var(--app-track)]" />
                       <div className="mt-1 truncate text-[10px] text-[var(--app-text-tertiary)]">
-                        {getProviderMeta(ex.providerId).shortName} · {isZh ? "未计入" : "excluded"}
+                        {memberLabel(ex)} · {isZh ? "未计入" : "excluded"}
                       </div>
                     </div>
                   ))}
@@ -507,12 +520,13 @@ export function AggregateBar({
                     </thead>
                     <tbody>
                       {aggregate.members.map((m, idx) => {
-                        const meta = getProviderMeta(m.providerId);
+                        const key = memberKey(m);
+                        const label = memberLabel(m);
                         const color = getProviderBrandColor(m.providerId, resolvedTheme, idx);
-                        const isHighlighted = hoveredProviderId === m.providerId;
+                        const isHighlighted = hoveredProviderId === key;
                         return (
                           <tr
-                            key={m.providerId}
+                            key={key}
                             onClick={() => onSelectProvider?.(m.providerId)}
                             className={cn(
                               "cursor-pointer transition-colors",
@@ -525,7 +539,7 @@ export function AggregateBar({
                                 style={{ backgroundColor: color }}
                               />
                               <span className="font-medium text-[var(--app-text)]">
-                                {meta.shortName} · {formatWindowLabel(m.windowId)}
+                                {label} · {formatWindowLabel(m.windowId)}
                               </span>
                             </td>
                             <td className="py-1.5 px-2 text-right text-[var(--app-text-muted)]">
@@ -558,9 +572,9 @@ export function AggregateBar({
                         );
                       })}
                       {aggregate.excluded.map((ex) => (
-                        <tr key={`row-ex-${ex.providerId}`}>
+                        <tr key={`row-ex-${memberKey(ex)}`}>
                           <td className="py-1.5 px-2 text-left text-[var(--app-text-tertiary)]">
-                            {getProviderMeta(ex.providerId).shortName}
+                            {memberLabel(ex)}
                           </td>
                           <td
                             colSpan={5}
@@ -629,12 +643,11 @@ export function AggregateBar({
       {/* Legend */}
       <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[var(--app-text-muted)] tabular-nums">
         {aggregate.members.map((m, idx) => {
-          const meta = getProviderMeta(m.providerId);
           const color = getProviderBrandColor(m.providerId, resolvedTheme, idx);
           return (
-            <span key={m.providerId} className="inline-flex items-center gap-1.5">
+            <span key={memberKey(m)} className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} />
-              <span>{meta.shortName}</span>
+              <span>{memberLabel(m)}</span>
               <span className="font-semibold text-[var(--app-text)]">
                 {m.state === "aging" ? "≤" : ""}
                 {formatFractionPercent(m.remaining)}%
@@ -646,11 +659,9 @@ export function AggregateBar({
           );
         })}
         {aggregate.excluded.map((ex) => (
-          <span key={`leg-ex-${ex.providerId}`} className="inline-flex items-center gap-1.5">
+          <span key={`leg-ex-${memberKey(ex)}`} className="inline-flex items-center gap-1.5">
             <span className="kuota-hatch h-2 w-2 shrink-0 rounded-[3px] border border-[var(--app-border-strong)]" />
-            <span className="line-through text-[var(--app-text-tertiary)]">
-              {getProviderMeta(ex.providerId).shortName}
-            </span>
+            <span className="line-through text-[var(--app-text-tertiary)]">{memberLabel(ex)}</span>
             <span className="text-[var(--app-text-tertiary)]">
               {EXCLUDED_REASON_LABELS[lang][ex.reason]}
             </span>
@@ -670,9 +681,11 @@ export function AggregateBar({
             />
             <span>
               <strong className="font-semibold text-[var(--app-text)]">
-                {aggregate.worst.providers
-                  .map((id) => getProviderMeta(id).shortName)
-                  .join(isZh ? "、" : ", ")}
+                {aggregate.worst.accountLabel || aggregate.worst.accountId
+                  ? memberLabel(aggregate.worst)
+                  : aggregate.worst.providers
+                      .map((id) => getProviderMeta(id).shortName)
+                      .join(isZh ? "、" : ", ")}
               </strong>{" "}
               {aggregate.worst.kind === "exhausted"
                 ? isZh

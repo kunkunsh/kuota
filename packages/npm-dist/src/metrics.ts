@@ -2,6 +2,8 @@ export {
   calculatePace,
   windowPace,
   aggregateQuota,
+  aggregateProviderPool,
+  groupProviderPools,
   createDefaultPortfolio,
   selectPortfolioWindow,
   resolveMonthlyBillingWindow,

@@ -3,7 +3,13 @@ import { Effect } from "effect";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseClaudeOAuthUsage, readClaude, extractClaudeOAuthToken } from "./index.js";
+import {
+  extractClaudeOAuthToken,
+  inferClaudePlanHistorySnapshot,
+  parseClaudeCliUsageText,
+  parseClaudeOAuthUsage,
+  readClaude,
+} from "./index.js";
 
 describe("Claude OAuth usage parser", () => {
   it("reads session, weekly and scoped model quota with windowSeconds and scope", () => {
@@ -143,5 +149,100 @@ describe("Claude OAuth HTTP transport", () => {
     );
     expect(denied.status).toBe("unauthenticated");
     expect(denied.errorCode).toBe("AUTH_REQUIRED");
+  });
+
+  it("parses top-level Fable keys in Claude OAuth usage", () => {
+    const usage = parseClaudeOAuthUsage({
+      five_hour: { utilization: 10, resets_at: "2026-11-27T05:00:00Z" },
+      seven_day: { utilization: 25, resets_at: "2026-12-01T00:00:00Z" },
+      fable_weekly: { utilization: 40, resets_at: "2026-12-01T00:00:00Z" },
+    });
+    const fable = usage.windows.find((w) => w.windowId === "weekly.fable");
+    expect(fable?.remainingPercent).toBe(60);
+    expect(fable?.windowSeconds).toBe(604_800);
+    expect(fable?.scopeLabel).toBe("Fable");
+  });
+
+  it("infers 5h sessionEnd and 7d renewal from Vorssaint plan-usage-history transitions", () => {
+    const nowMs = Date.parse("2026-11-27T04:00:00.000Z");
+    const raw = {
+      version: 2,
+      samples: [
+        // Older 7d cycle at 68% -> reset drop to 2% between 11-22T18:00Z and 11-22T19:00Z
+        { t: Date.parse("2026-11-22T18:00:00.000Z"), u: { fh: 0, sd: 68 } },
+        { t: Date.parse("2026-11-22T19:00:00.000Z"), u: { fh: 0, sd: 2 } },
+        // Current 5h session starts between 01:00Z (0%) and 01:30Z (14%)
+        { t: Date.parse("2026-11-27T01:00:00.000Z"), u: { fh: 0, sd: 35 } },
+        { t: Date.parse("2026-11-27T01:30:00.000Z"), u: { fh: 14, sd: 38, sn: 22 } },
+        { t: Date.parse("2026-11-27T03:00:00.000Z"), u: { fh: 42, sd: 41, sn: 22 } },
+      ],
+    };
+    const snap = inferClaudePlanHistorySnapshot(raw, nowMs);
+    expect(snap?.source).toBe("claude-desktop-history");
+    const sess = snap?.windows.find((w) => w.windowId === "session.5h");
+    const weekly = snap?.windows.find((w) => w.windowId === "weekly.all");
+    const sonnet = snap?.windows.find((w) => w.windowId === "weekly.sonnet");
+    expect(sess?.remainingPercent).toBe(58);
+    expect(sess?.resetInferred).toBe(true);
+    // Bracketing midpoint = 01:15Z + 5h = 06:15Z
+    expect(sess?.resetAt).toBe("2026-11-27T06:15:00.000Z");
+    expect(weekly?.remainingPercent).toBe(59);
+    expect(weekly?.resetInferred).toBe(true);
+    // 7 days after Nov 22 18:00 UTC -> Nov 29 18:00 UTC
+    expect(weekly?.resetAt).toBe("2026-11-29T18:00:00.000Z");
+    expect(sonnet?.remainingPercent).toBe(78);
+  });
+
+  it("parses ANSI-colored Claude CLI /usage output including Fable", () => {
+    const ansi = [
+      "\u001b[1mSettings: Status  Config  Usage\u001b[0m",
+      "Current session          35% used",
+      "Current week (all models) 48% used",
+      "Current week (Sonnet only) 20% used",
+      "Current week (Fable)     15% used",
+    ].join("\n");
+    const snap = parseClaudeCliUsageText(ansi, new Date("2026-11-27T00:00:00Z"));
+    expect(snap?.source).toBe("claude-cli-pty");
+    expect(snap?.windows.map((w) => [w.windowId, w.usedPercent, w.windowSeconds])).toEqual([
+      ["session.5h", 35, 18000],
+      ["weekly.all", 48, 604800],
+      ["weekly.sonnet", 20, 604800],
+      ["weekly.fable", 15, 604800],
+    ]);
+  });
+
+  it("isolates multiple accounts via CLAUDE_CONFIG_DIR without touching default credentials", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kuota-claude-dir-"));
+    try {
+      await writeFile(
+        join(dir, ".credentials.json"),
+        JSON.stringify({
+          claudeAiOauth: {
+            accessToken: "work-account-token",
+            expiresAt: Date.now() + 60_000,
+          },
+        }),
+        { mode: 0o600 },
+      );
+      let seenAuth: string | null = null;
+      const snap = await Effect.runPromise(
+        readClaude({
+          configDir: dir,
+          accountId: "work",
+          accountLabel: "Work Max",
+          fetchImpl: async (_url, init) => {
+            seenAuth = new Headers(init?.headers).get("Authorization");
+            return new Response(JSON.stringify({ five_hour: { utilization: 30 } }), {
+              status: 200,
+            });
+          },
+        }),
+      );
+      expect(seenAuth).toBe("Bearer work-account-token");
+      expect(snap.accountId).toBe("work");
+      expect(snap.accountLabel).toBe("Work Max");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

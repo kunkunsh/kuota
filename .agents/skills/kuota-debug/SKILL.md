@@ -47,13 +47,13 @@ Every known user-facing issue in Kuota (`@kuota/core`, `@kuota/providers`, `@kuo
 ### K-4: macOS Keychain lookup for `"Claude Code-credentials"` vs `HANDOFF.md`
 
 - **Symptom**: On macOS, `readClaude` executed `security find-generic-password -s "Claude Code-credentials"` automatically despite `HANDOFF.md` §5 prohibiting unapproved Keychain reads.
-- **Cause**: Code added Keychain fallback without gating behind an explicit user setting.
+- **Cause**: Legacy Keychain fallback triggered OS authorization dialogs without explicit user approval.
 - **Read-only check**:
   ```sh
-  jq '{claudeKeychainEnabled}' ~/.kuota/config.json 2>/dev/null || echo "no config"
+  rg -n "find-generic-password" packages/providers/src/claude packages/providers/src/adapter.ts
   ```
-- **Fix**: Gate `"Claude Code-credentials"` lookup behind `config.claudeKeychainEnabled === true` (default `false`), exposed as an explicit opt-in toggle in Settings.
-- **Owner decision needed**: Yes — **D1** (whether default stays off with Settings opt-in or is removed entirely).
+- **Fix**: Owner (`e1049`) approved zero-Keychain priority chain: (1) explicit token / `<CLAUDE_CONFIG_DIR>/.credentials.json` (with Fable window support), (2) optional `claudeCliFallbackEnabled` PTY `/usage` probe, (3) Vorssaint `plan-usage-history.json` 5h/7d transition inference (`claude-desktop-history`). `defineHttpProvider` and `readClaude` never call `security` by default.
+- **Owner decision needed**: Resolved by **e1049** (Zero Keychain by default).
 
 ### K-5: React Rules of Hooks violation in `OverviewView` / `IslandView`
 
@@ -100,7 +100,18 @@ Every known user-facing issue in Kuota (`@kuota/core`, `@kuota/providers`, `@kuo
   ```sh
   rg -n "readKeychainPasswordSync" packages/providers/src/adapter.ts
   ```
-- **Fix**: `defineHttpProvider` checks `ctx.apiKey -> env -> config.keys`, and only performs async cached `readKeychainPassword` if `ctx.readKeychain === true` or `config.keychainProviders[id]` / `config.visibility[id]` is enabled.
+- **Fix**: `defineHttpProvider` checks `ctx.apiKey -> env -> config.keys` and never auto-probes OS Keychain in background (`ctx.readKeychain === true` only when explicitly requested).
+- **Owner decision needed**: No.
+
+### Multi-Account Isolation (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, Antigravity Snapshots)
+
+- **Symptom**: Managing multiple Codex/Claude/Antigravity subscriptions requires inspecting each account individually as well as pooled remaining/pace (`Pool` vs `Per-Account`).
+- **Cause**: Single default home directories (`~/.codex`, `~/.claude`) only surface one profile.
+- **Read-only check**:
+  ```sh
+  bun run cli -- aggregate --json | jq '{members: [.aggregate.members[] | {providerId, accountId, accountLabel, weight, remaining}]}'
+  ```
+- **Fix**: Provision isolated account dirs in `~/.kuota/accounts/<provider>/<id>` via `Connections -> Manage Accounts` or `~/.kuota/config.json` `accounts[]`; `aggregateQuota` and `aggregateProviderPool` compute per-provider and total pools linearly by `monthlyPriceUsd`.
 - **Owner decision needed**: No.
 
 ### `agy` / `codex` not found under GUI/Tauri restricted `PATH`

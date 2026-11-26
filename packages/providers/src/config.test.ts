@@ -70,4 +70,62 @@ describe("Kuota config settings", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it("round-trips multi-account configs and Antigravity attribution snapshots", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kuota-config-accounts-"));
+    const path = join(directory, "config.json");
+    try {
+      const updated = await writeConfigFile(
+        {
+          claudeCliFallbackEnabled: true,
+          activeAntigravityAccountId: "personal",
+          accounts: [
+            {
+              id: "work",
+              provider: "codex",
+              label: "Work Team",
+              monthlyPriceUsd: 30,
+              included: true,
+            },
+            {
+              id: "personal",
+              provider: "antigravity",
+              label: "Personal Ultra",
+              monthlyPriceUsd: 250,
+            },
+          ],
+          antigravityCachedSnapshots: {
+            personal: {
+              provider: "antigravity",
+              status: "ok",
+              fetchedAt: "2026-11-27T00:00:00.000Z",
+              source: "agy-cli-print",
+              windows: [
+                {
+                  windowId: "gemini.weekly",
+                  usedPercent: 10,
+                  remainingPercent: 90,
+                  resetAt: "2026-12-03T00:00:00.000Z",
+                  windowSeconds: 604800,
+                  durationSource: "catalog",
+                  cadence: "weekly",
+                  scope: "family",
+                  scopeLabel: "Gemini",
+                },
+              ],
+              errorCode: null,
+            },
+          },
+        },
+        path,
+      );
+      expect(updated.accounts).toHaveLength(2);
+      expect(updated.claudeCliFallbackEnabled).toBe(true);
+      expect(updated.activeAntigravityAccountId).toBe("personal");
+      expect(updated.antigravityCachedSnapshots?.personal?.windows[0]?.remainingPercent).toBe(90);
+      expect(readConfigFile(path).accounts?.[0]?.label).toBe("Work Team");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

@@ -31,22 +31,21 @@ import {
   type UpdateResult,
 } from "../../lib/updater.js";
 import { KuotaLogo } from "../ui/kuota-logo.js";
-import { PROVIDER_CATALOG, type ProviderCatalogEntry } from "@kuota/core";
+import { PROVIDER_CATALOG } from "@kuota/core";
 import { ProviderIcon } from "../ui/provider-icon.js";
 
 export function SettingsView() {
   const { resolvedTheme } = useTheme();
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const [showKeys, setShowKeys] = React.useState<Record<string, boolean>>({});
   const [keyValues, setKeyValues] = React.useState<Record<string, string>>({});
-  const [endpointValues, setEndpointValues] = React.useState<Record<string, string>>({});
   const [keychainSaved, setKeychainSaved] = React.useState<Record<string, boolean>>({});
   const [expandedGuide, setExpandedGuide] = React.useState<Record<string, boolean>>({});
   const [showMenuBar, setShowMenuBar] = React.useState<boolean>(true);
   const [menuBarMode, setMenuBarMode] = React.useState<string>("primary_percent");
   const [enableNotifications, setEnableNotifications] = React.useState<boolean>(true);
   const [notificationThreshold, setNotificationThreshold] = React.useState<number>(15);
-  const [claudeKeychainEnabled, setClaudeKeychainEnabled] = React.useState<boolean>(false);
+  const [claudeCliFallbackEnabled, setClaudeCliFallbackEnabled] = React.useState<boolean>(false);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
   const [updateStatus, setUpdateStatus] = React.useState<{
@@ -140,8 +139,8 @@ export function SettingsView() {
             if (cfg && typeof cfg.notificationThreshold === "number") {
               setNotificationThreshold(cfg.notificationThreshold);
             }
-            if (cfg && typeof cfg.claudeKeychainEnabled === "boolean") {
-              setClaudeKeychainEnabled(cfg.claudeKeychainEnabled);
+            if (cfg && typeof cfg.claudeCliFallbackEnabled === "boolean") {
+              setClaudeCliFallbackEnabled(cfg.claudeCliFallbackEnabled);
             }
           } catch {}
         } catch {
@@ -162,14 +161,11 @@ export function SettingsView() {
                 }
               }
             }
-            if (data.endpoints) {
-              setEndpointValues(data.endpoints);
-            }
             if (typeof data.showMenuBarIcon === "boolean") {
               setShowMenuBar(data.showMenuBarIcon);
             }
-            if (typeof data.claudeKeychainEnabled === "boolean") {
-              setClaudeKeychainEnabled(data.claudeKeychainEnabled);
+            if (typeof data.claudeCliFallbackEnabled === "boolean") {
+              setClaudeCliFallbackEnabled(data.claudeCliFallbackEnabled);
             }
             setKeychainSaved(saved);
             setKeyValues(vals);
@@ -357,19 +353,19 @@ export function SettingsView() {
     setTimeout(() => setStatusNotice(null), 3000);
   };
 
-  const handleToggleClaudeKeychain = async (enabled: boolean) => {
-    setClaudeKeychainEnabled(enabled);
+  const handleToggleClaudeCliFallback = async (enabled: boolean) => {
+    setClaudeCliFallbackEnabled(enabled);
     if (isDesktop) {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         const existing = ((await invoke("get_user_config")) as any) || {};
         await invoke("save_user_config", {
-          config: { ...existing, claudeKeychainEnabled: enabled },
+          config: { ...existing, claudeCliFallbackEnabled: enabled },
         });
         setStatusNotice(
           enabled
-            ? "Claude Keychain lookup enabled (requires restart/refresh)"
-            : "Claude Keychain lookup disabled",
+            ? "Claude CLI /usage fallback enabled (zero Keychain)"
+            : "Claude CLI /usage fallback disabled",
         );
       } catch {}
     } else {
@@ -377,10 +373,10 @@ export function SettingsView() {
         await fetch("/api/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ claudeKeychainEnabled: enabled }),
+          body: JSON.stringify({ claudeCliFallbackEnabled: enabled }),
         });
         setStatusNotice(
-          enabled ? "Claude Keychain lookup enabled" : "Claude Keychain lookup disabled",
+          enabled ? "Claude CLI /usage fallback enabled" : "Claude CLI /usage fallback disabled",
         );
       } catch {}
     }
@@ -937,30 +933,31 @@ export function SettingsView() {
               })}
             </div>
 
-            {/* Claude Keychain Access (Explicit Opt-in, default OFF pending Owner D1) */}
+            {/* No-Keychain Policy & Claude CLI /usage Fallback */}
             <div className="flex items-center justify-between py-2 border-t border-slate-200 dark:border-zinc-800">
               <div className="space-y-0.5 pr-4">
                 <div className="font-medium text-slate-800 dark:text-zinc-200 flex items-center space-x-1.5">
-                  <Lock className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-                  <span>Claude Code Keychain OAuth Lookup (macOS)</span>
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
+                  <span>Claude CLI /usage Fallback (Zero Keychain)</span>
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Opt-in: read existing macOS Keychain item &quot;Claude Code-credentials&quot; to
-                  fetch live reset windows and pace ticks. Off by default; never logs or uploads
-                  tokens.
+                  macOS Keychain auto-reads are disabled by default. Kuota uses{" "}
+                  <code>.credentials.json</code> and Claude Desktop{" "}
+                  <code>plan-usage-history.json</code>; enable this to probe{" "}
+                  <code>claude /usage</code> via PTY per <code>CLAUDE_CONFIG_DIR</code>.
                 </div>
               </div>
               <button
                 type="button"
-                aria-label="Toggle Claude Code Keychain lookup"
-                onClick={() => handleToggleClaudeKeychain(!claudeKeychainEnabled)}
+                aria-label="Toggle Claude CLI /usage fallback"
+                onClick={() => handleToggleClaudeCliFallback(!claudeCliFallbackEnabled)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  claudeKeychainEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-zinc-700"
+                  claudeCliFallbackEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-zinc-700"
                 }`}
               >
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                    claudeKeychainEnabled ? "translate-x-5" : "translate-x-0"
+                    claudeCliFallbackEnabled ? "translate-x-5" : "translate-x-0"
                   }`}
                 />
               </button>

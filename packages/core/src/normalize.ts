@@ -15,6 +15,7 @@ export interface WindowInput {
   windowId: string;
   usedPercent?: unknown;
   resetAt?: unknown;
+  resetInferred?: unknown;
   windowSeconds?: unknown;
   durationSource?: unknown;
   cadence?: unknown;
@@ -69,12 +70,14 @@ export function normalizeWindow(input: WindowInput): QuotaWindow {
         ? input.scopeLabel.trim()
         : undefined;
   const notStarted = typeof input.notStarted === "boolean" ? input.notStarted : undefined;
+  const resetInferred = typeof input.resetInferred === "boolean" ? input.resetInferred : undefined;
 
   return {
     windowId: input.windowId,
     usedPercent,
     remainingPercent: usedPercent === null ? null : Number((100 - usedPercent).toFixed(2)),
     resetAt: safeIsoDate(input.resetAt),
+    ...(resetInferred !== undefined ? { resetInferred } : {}),
     ...(windowSeconds !== undefined ? { windowSeconds } : {}),
     ...(durationSource !== undefined ? { durationSource } : {}),
     ...(cadence !== undefined ? { cadence } : {}),
@@ -140,6 +143,7 @@ export function redactSnapshot(input: Record<string, unknown>): QuotaSnapshot {
               windowId: value.windowId,
               usedPercent: value.usedPercent,
               resetAt: value.resetAt,
+              resetInferred: value.resetInferred,
               windowSeconds: value.windowSeconds,
               durationSource: value.durationSource,
               cadence: value.cadence,
@@ -152,6 +156,7 @@ export function redactSnapshot(input: Record<string, unknown>): QuotaSnapshot {
       : [],
     errorCode: typeof input.errorCode === "string" ? input.errorCode : null,
     ...(typeof input.accountId === "string" ? { accountId: input.accountId } : {}),
+    ...(typeof input.accountLabel === "string" ? { accountLabel: input.accountLabel } : {}),
     ...(typeof input.planType === "string" ? { planType: input.planType } : {}),
     ...(billingModel !== undefined ? { billingModel } : {}),
     ...(balance !== null ? { balance } : {}),

@@ -22,6 +22,12 @@ export interface CodexRpcOptions {
   binary?: string;
   args?: readonly string[];
   timeoutMs?: number;
+  /** Optional isolated CODEX_HOME directory for multi-account support. */
+  codexHome?: string;
+  accountId?: string;
+  accountLabel?: string;
+  /** Set false to disable local `<CODEX_HOME>/sessions` token_count fallback when RPC fails. */
+  enableSessionFallback?: boolean;
 }
 
 function augmentedPosixPath(basePath: string | undefined): string {
@@ -48,7 +54,11 @@ export function requestCodexRateLimits(options: CodexRpcOptions = {}): Promise<u
   const timeoutMs = Math.max(100, Math.min(options.timeoutMs ?? 15_000, 60_000));
 
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, PATH: augmentedPosixPath(process.env.PATH) };
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: augmentedPosixPath(process.env.PATH),
+      ...(options.codexHome ? { CODEX_HOME: options.codexHome } : {}),
+    };
     const child = spawn(binary, [...args], {
       env,
       stdio: ["pipe", "pipe", "pipe"],

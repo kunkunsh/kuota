@@ -19,6 +19,21 @@ function cadenceFromMinutes(mins: number): WindowCadence {
   return "other";
 }
 
+function buildCodexCredits(rawCredits: Record<string, unknown> | null): QuotaSnapshot["credits"] {
+  if (!rawCredits || (!rawCredits.hasCredits && !rawCredits.has_credits)) return null;
+  const bal =
+    typeof rawCredits.balance === "number"
+      ? rawCredits.balance
+      : typeof rawCredits.balance === "string"
+        ? parseFloat(rawCredits.balance)
+        : 0;
+  return {
+    hasCredits: true,
+    balance: Number.isFinite(bal) ? bal : 0,
+    unlimited: Boolean(rawCredits.unlimited),
+  };
+}
+
 /** Parses only the non-sensitive subset of the Codex app-server v2 quota response. */
 export function parseCodexRateLimits(raw: unknown, fetchedAt = new Date()): QuotaSnapshot {
   const response = asRecord(raw);
@@ -74,22 +89,7 @@ export function parseCodexRateLimits(raw: unknown, fetchedAt = new Date()): Quot
   }
 
   const blocked = response?.ordinaryUsageAllowed === false;
-
-  const rawCredits = asRecord(limits.credits);
-  let credits: QuotaSnapshot["credits"] = null;
-  if (rawCredits && rawCredits.hasCredits) {
-    const bal =
-      typeof rawCredits.balance === "number"
-        ? rawCredits.balance
-        : typeof rawCredits.balance === "string"
-          ? parseFloat(rawCredits.balance)
-          : 0;
-    credits = {
-      hasCredits: true,
-      balance: Number.isFinite(bal) ? bal : 0,
-      unlimited: Boolean(rawCredits.unlimited),
-    };
-  }
+  const credits = buildCodexCredits(asRecord(limits.credits));
 
   const rawResetCredits = asRecord(response?.rateLimitResetCredits);
   let resetCredits: QuotaSnapshot["resetCredits"] = null;
@@ -125,5 +125,72 @@ export function parseCodexRateLimits(raw: unknown, fetchedAt = new Date()): Quot
           : malformed
             ? "INVALID_WINDOW"
             : null,
+  };
+}
+
+/**
+ * Parses a Codex CLI session JSONL `event_msg` (`payload.type === "token_count"`) `rate_limits` object.
+ * Used as a local, zero-Keychain fallback when `codex app-server` is unavailable or times out.
+ */
+export function parseCodexSessionRateLimits(
+  rawLimits: unknown,
+  fetchedAt = new Date(),
+): QuotaSnapshot | null {
+  const limits = asRecord(rawLimits);
+  if (!limits) return null;
+  const windows: QuotaWindow[] = [];
+  for (const windowId of ["primary", "secondary"] as const) {
+    const win = asRecord(limits[windowId]);
+    if (!win) continue;
+    const usedPercent = win.used_percent ?? win.usedPercent;
+    if (
+      typeof usedPercent !== "number" ||
+      !Number.isFinite(usedPercent) ||
+      usedPercent < 0 ||
+      usedPercent > 100
+    ) {
+      continue;
+    }
+    const reset = win.resets_at ?? win.resetsAt;
+    const resetAt =
+      typeof reset === "number" && Number.isFinite(reset) && reset >= 0
+        ? new Date(reset * 1000).toISOString()
+        : null;
+    const mins = win.window_minutes ?? win.windowDurationMins;
+    const hasDuration = typeof mins === "number" && Number.isFinite(mins) && mins > 0;
+    windows.push(
+      normalizeWindow({
+        windowId,
+        usedPercent,
+        resetAt,
+        ...(hasDuration
+          ? {
+              windowSeconds: Math.round(mins * 60),
+              durationSource: "provider",
+              cadence: cadenceFromMinutes(mins),
+              scope: "all",
+            }
+          : {}),
+      }),
+    );
+  }
+  if (windows.length === 0) return null;
+  const credits = buildCodexCredits(asRecord(limits.credits));
+  const planType =
+    typeof limits.plan_type === "string"
+      ? limits.plan_type
+      : typeof limits.planType === "string"
+        ? limits.planType
+        : null;
+  return {
+    provider: "codex",
+    source: "codex-session-log",
+    fetchedAt: fetchedAt.toISOString(),
+    billingModel: "subscription",
+    status: "ok",
+    windows,
+    planType,
+    credits,
+    errorCode: null,
   };
 }

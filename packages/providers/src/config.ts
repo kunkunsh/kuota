@@ -6,10 +6,12 @@ import { execFile, execSync } from "node:child_process";
 import { promisify } from "node:util";
 import {
   QUOTA_HORIZONS,
+  redactSnapshot,
   WEIGHT_MODES,
   type QuotaHorizon,
   type QuotaPortfolio,
   type QuotaPortfolioMember,
+  type QuotaSnapshot,
   type WeightMode,
 } from "@kuota/core";
 
@@ -17,18 +19,53 @@ const execFileAsync = promisify(execFile);
 
 export const KEYCHAIN_SERVICE = "dev.huakun.kuota";
 
+export const MULTI_ACCOUNT_PROVIDERS = ["codex", "claude", "antigravity"] as const;
+export type MultiAccountProviderId = (typeof MULTI_ACCOUNT_PROVIDERS)[number];
+
+export interface QuotaAccountConfig {
+  id: string;
+  provider: MultiAccountProviderId;
+  label?: string;
+  dir?: string;
+  monthlyPriceUsd?: number;
+  billingDay?: number;
+  included?: boolean;
+}
+
 export interface KuotaConfigFile {
   version: number;
   keys: Record<string, string>;
   endpoints?: Record<string, string>;
   visibility: Record<string, boolean>;
   agentUsageEnabled?: boolean;
-  /** Explicit opt-in for reading macOS Keychain item "Claude Code-credentials" (default false, pending Owner D1). */
+  /** Opt-in CLI PTY /usage fallback for Claude (zero OS Keychain access). */
+  claudeCliFallbackEnabled?: boolean;
+  /** @deprecated Disabled by default per Owner no-keychain directive. */
   claudeKeychainEnabled?: boolean;
-  /** Tracks HTTP providers that have a user-saved OS Keychain credential so unconfigured providers never spawn `security`. */
+  /** Tracks HTTP providers that have a user-saved OS Keychain credential. */
   keychainProviders?: Record<string, boolean>;
+  /** Multi-account definitions for Codex (CODEX_HOME), Claude (CLAUDE_CONFIG_DIR), and Antigravity. */
+  accounts?: QuotaAccountConfig[];
+  /** Currently active Antigravity account attribution ID. */
+  activeAntigravityAccountId?: string;
+  /** Saved redacted Antigravity snapshots keyed by accountId for rotation comparison. */
+  antigravityCachedSnapshots?: Record<string, QuotaSnapshot>;
   /** Saved aggregate portfolio preferences (horizon, weight mode, members, billingDay). */
   portfolio?: QuotaPortfolio;
+}
+
+export function sanitizeAccountId(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 64);
+}
+
+export function defaultAccountDir(provider: MultiAccountProviderId, accountId: string): string {
+  const safeId = sanitizeAccountId(accountId) || "default";
+  return join(homedir(), ".kuota", "accounts", provider, safeId);
 }
 
 export function getConfigPath(): string {
@@ -191,17 +228,88 @@ function parsePortfolio(value: unknown): QuotaPortfolio | null {
   };
 }
 
+function parseAccounts(value: unknown): QuotaAccountConfig[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: QuotaAccountConfig[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.id !== "string" || typeof item.provider !== "string") {
+      return null;
+    }
+    if (!(MULTI_ACCOUNT_PROVIDERS as readonly string[]).includes(item.provider)) {
+      return null;
+    }
+    const safeId = sanitizeAccountId(item.id);
+    if (!safeId) return null;
+    const key = `${item.provider}:${safeId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: safeId,
+      provider: item.provider as MultiAccountProviderId,
+      ...(typeof item.label === "string" && item.label.trim() ? { label: item.label.trim() } : {}),
+      ...(typeof item.dir === "string" && item.dir.trim() ? { dir: item.dir.trim() } : {}),
+      ...(typeof item.monthlyPriceUsd === "number" &&
+      Number.isFinite(item.monthlyPriceUsd) &&
+      item.monthlyPriceUsd > 0
+        ? { monthlyPriceUsd: item.monthlyPriceUsd }
+        : {}),
+      ...(typeof item.billingDay === "number" &&
+      Number.isSafeInteger(item.billingDay) &&
+      item.billingDay >= 1 &&
+      item.billingDay <= 31
+        ? { billingDay: item.billingDay }
+        : {}),
+      ...(typeof item.included === "boolean" ? { included: item.included } : {}),
+    });
+  }
+  return out;
+}
+
+function parseAntigravityCachedSnapshots(value: unknown): Record<string, QuotaSnapshot> | null {
+  if (!isRecord(value)) return null;
+  const out: Record<string, QuotaSnapshot> = {};
+  for (const [k, rawSnap] of Object.entries(value)) {
+    const safeId = sanitizeAccountId(k);
+    if (!safeId || !isRecord(rawSnap)) continue;
+    out[safeId] = redactSnapshot({ ...rawSnap, provider: "antigravity", accountId: safeId });
+  }
+  return out;
+}
+
 export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | null {
   if (!isRecord(value)) return null;
   if (value.agentUsageEnabled !== undefined && typeof value.agentUsageEnabled !== "boolean")
     return null;
+  if (
+    value.claudeCliFallbackEnabled !== undefined &&
+    typeof value.claudeCliFallbackEnabled !== "boolean"
+  )
+    return null;
   if (value.claudeKeychainEnabled !== undefined && typeof value.claudeKeychainEnabled !== "boolean")
+    return null;
+  if (
+    value.activeAntigravityAccountId !== undefined &&
+    typeof value.activeAntigravityAccountId !== "string"
+  )
     return null;
   let portfolio: QuotaPortfolio | undefined;
   if (value.portfolio !== undefined) {
     const parsedPortfolio = parsePortfolio(value.portfolio);
     if (!parsedPortfolio) return null;
     portfolio = parsedPortfolio;
+  }
+  let accounts: QuotaAccountConfig[] | undefined;
+  if (value.accounts !== undefined) {
+    const parsedAccounts = parseAccounts(value.accounts);
+    if (!parsedAccounts) return null;
+    accounts = parsedAccounts;
+  }
+  let antigravityCachedSnapshots: Record<string, QuotaSnapshot> | undefined;
+  if (value.antigravityCachedSnapshots !== undefined) {
+    const parsedSnaps = parseAntigravityCachedSnapshots(value.antigravityCachedSnapshots);
+    if (!parsedSnaps) return null;
+    antigravityCachedSnapshots = parsedSnaps;
   }
   return {
     ...(isRecord(value.keys) ? { keys: stringRecord(value.keys) } : {}),
@@ -213,9 +321,17 @@ export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | nul
     ...(typeof value.agentUsageEnabled === "boolean"
       ? { agentUsageEnabled: value.agentUsageEnabled }
       : {}),
+    ...(typeof value.claudeCliFallbackEnabled === "boolean"
+      ? { claudeCliFallbackEnabled: value.claudeCliFallbackEnabled }
+      : {}),
     ...(typeof value.claudeKeychainEnabled === "boolean"
       ? { claudeKeychainEnabled: value.claudeKeychainEnabled }
       : {}),
+    ...(typeof value.activeAntigravityAccountId === "string"
+      ? { activeAntigravityAccountId: sanitizeAccountId(value.activeAntigravityAccountId) }
+      : {}),
+    ...(accounts !== undefined ? { accounts } : {}),
+    ...(antigravityCachedSnapshots !== undefined ? { antigravityCachedSnapshots } : {}),
     ...(portfolio !== undefined ? { portfolio } : {}),
   };
 }
@@ -227,6 +343,10 @@ export function readConfigFile(path: string): KuotaConfigFile {
       const data = isRecord(parsed) ? parsed : {};
       const portfolio = parsePortfolio(data.portfolio);
       const keychainProviders = booleanRecord(data.keychainProviders);
+      const accounts = parseAccounts(data.accounts);
+      const antigravityCachedSnapshots = parseAntigravityCachedSnapshots(
+        data.antigravityCachedSnapshots,
+      );
       return {
         version:
           typeof data.version === "number" && Number.isSafeInteger(data.version) && data.version > 0
@@ -239,8 +359,19 @@ export function readConfigFile(path: string): KuotaConfigFile {
         ...(typeof data.agentUsageEnabled === "boolean"
           ? { agentUsageEnabled: data.agentUsageEnabled }
           : {}),
+        ...(typeof data.claudeCliFallbackEnabled === "boolean"
+          ? { claudeCliFallbackEnabled: data.claudeCliFallbackEnabled }
+          : {}),
         ...(typeof data.claudeKeychainEnabled === "boolean"
           ? { claudeKeychainEnabled: data.claudeKeychainEnabled }
+          : {}),
+        ...(typeof data.activeAntigravityAccountId === "string" &&
+        data.activeAntigravityAccountId.trim()
+          ? { activeAntigravityAccountId: sanitizeAccountId(data.activeAntigravityAccountId) }
+          : {}),
+        ...(accounts && accounts.length > 0 ? { accounts } : {}),
+        ...(antigravityCachedSnapshots && Object.keys(antigravityCachedSnapshots).length > 0
+          ? { antigravityCachedSnapshots }
           : {}),
         ...(portfolio ? { portfolio } : {}),
       };
@@ -263,6 +394,12 @@ export async function writeConfigFile(
     throw new TypeError("Invalid agent usage configuration");
   }
   if (
+    config.claudeCliFallbackEnabled !== undefined &&
+    typeof config.claudeCliFallbackEnabled !== "boolean"
+  ) {
+    throw new TypeError("Invalid claudeCliFallbackEnabled configuration");
+  }
+  if (
     config.claudeKeychainEnabled !== undefined &&
     typeof config.claudeKeychainEnabled !== "boolean"
   ) {
@@ -273,10 +410,23 @@ export async function writeConfigFile(
   const mergedPortfolio = config.portfolio ?? current.portfolio;
   const resolvedAgentUsage =
     config.agentUsageEnabled !== undefined ? config.agentUsageEnabled : current.agentUsageEnabled;
+  const resolvedCliFallback =
+    config.claudeCliFallbackEnabled !== undefined
+      ? config.claudeCliFallbackEnabled
+      : current.claudeCliFallbackEnabled;
   const resolvedClaudeKeychain =
     config.claudeKeychainEnabled !== undefined
       ? config.claudeKeychainEnabled
       : current.claudeKeychainEnabled;
+  const resolvedAccounts = config.accounts !== undefined ? config.accounts : current.accounts;
+  const resolvedActiveAgy =
+    config.activeAntigravityAccountId !== undefined
+      ? config.activeAntigravityAccountId
+      : current.activeAntigravityAccountId;
+  const resolvedAgySnaps =
+    config.antigravityCachedSnapshots !== undefined
+      ? { ...current.antigravityCachedSnapshots, ...config.antigravityCachedSnapshots }
+      : current.antigravityCachedSnapshots;
 
   const updated: KuotaConfigFile = {
     version: 1,
@@ -285,8 +435,14 @@ export async function writeConfigFile(
     visibility: { ...current.visibility, ...config.visibility },
     ...(Object.keys(mergedKeychain).length > 0 ? { keychainProviders: mergedKeychain } : {}),
     ...(resolvedAgentUsage !== undefined ? { agentUsageEnabled: resolvedAgentUsage } : {}),
+    ...(resolvedCliFallback !== undefined ? { claudeCliFallbackEnabled: resolvedCliFallback } : {}),
     ...(resolvedClaudeKeychain !== undefined
       ? { claudeKeychainEnabled: resolvedClaudeKeychain }
+      : {}),
+    ...(resolvedActiveAgy ? { activeAntigravityAccountId: resolvedActiveAgy } : {}),
+    ...(resolvedAccounts && resolvedAccounts.length > 0 ? { accounts: resolvedAccounts } : {}),
+    ...(resolvedAgySnaps && Object.keys(resolvedAgySnaps).length > 0
+      ? { antigravityCachedSnapshots: resolvedAgySnaps }
       : {}),
     ...(mergedPortfolio !== undefined ? { portfolio: mergedPortfolio } : {}),
   };

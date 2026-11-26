@@ -14,13 +14,20 @@ import {
   type WeightMode,
 } from "@kuota/core";
 import {
+  MULTI_ACCOUNT_PROVIDERS,
   PROVIDER_METADATA,
-  readAll,
-  type QuotaProvider,
   builtInProviders,
   parseConfigPatch,
+  readAll,
+  readAllWithAccounts,
+  readAntigravity,
   readConfigSync,
+  removeConfiguredAccount,
+  sanitizeAccountId,
+  upsertConfiguredAccount,
   writeConfig,
+  type MultiAccountProviderId,
+  type QuotaProvider,
 } from "@kuota/providers";
 import { collectSnapshots, queryHistory, queryForecasts } from "./history-service.js";
 import type { CliOutput } from "./commands.js";
@@ -121,9 +128,12 @@ export async function createWebServer(
     writeStdout: (m) => process.stdout.write(`${m}\n`),
     writeStderr: (m) => process.stderr.write(`${m}\n`),
   },
-  providers: readonly QuotaProvider[] = builtInProviders(),
+  providersArg?: readonly QuotaProvider[],
   agentUsageService?: AgentUsageService,
 ): Promise<Server> {
+  const providers = providersArg ?? builtInProviders();
+  const readSnapshots = (ids: readonly string[]) =>
+    providersArg ? readAll(ids, providers) : readAllWithAccounts(ids, providers);
   const webDir = await findWebDir();
   let cachedEnvelope: { data: string; expiresAt: number } | null = null;
 
@@ -244,6 +254,114 @@ export async function createWebServer(
       }
     }
 
+    if (pathname === "/api/accounts") {
+      if (req.method === "GET") {
+        const cfg = readConfigSync();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            schemaVersion: 1,
+            accounts: cfg.accounts ?? [],
+            activeAntigravityAccountId: cfg.activeAntigravityAccountId ?? null,
+          }),
+        );
+        return;
+      }
+      if (req.method === "POST") {
+        let body = "";
+        req.on("data", (chunk) => {
+          body += chunk;
+        });
+        req.on("end", async () => {
+          try {
+            const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
+            const provider = String(parsed.provider || "");
+            const id = String(parsed.id || parsed.label || "");
+            if (!(MULTI_ACCOUNT_PROVIDERS as readonly string[]).includes(provider) || !id.trim()) {
+              res.writeHead(400, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: { code: "INVALID_ACCOUNT" } }));
+              return;
+            }
+            const result = await upsertConfiguredAccount({
+              provider: provider as MultiAccountProviderId,
+              id,
+              label: typeof parsed.label === "string" ? parsed.label : undefined,
+              dir: typeof parsed.dir === "string" ? parsed.dir : undefined,
+              monthlyPriceUsd:
+                typeof parsed.monthlyPriceUsd === "number" ? parsed.monthlyPriceUsd : undefined,
+              billingDay: typeof parsed.billingDay === "number" ? parsed.billingDay : undefined,
+              included: typeof parsed.included === "boolean" ? parsed.included : undefined,
+            });
+            cachedEnvelope = null;
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ success: true, ...result }));
+          } catch {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: "ACCOUNT_WRITE_FAILED" } }));
+          }
+        });
+        return;
+      }
+      if (req.method === "DELETE") {
+        const provider = url.searchParams.get("provider") || "";
+        const id = url.searchParams.get("id") || "";
+        if (!(MULTI_ACCOUNT_PROVIDERS as readonly string[]).includes(provider) || !id.trim()) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "INVALID_ACCOUNT" } }));
+          return;
+        }
+        const config = await removeConfiguredAccount(provider as MultiAccountProviderId, id);
+        cachedEnvelope = null;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ success: true, accounts: config.accounts ?? [] }));
+        return;
+      }
+      res.writeHead(405, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { code: "METHOD_NOT_ALLOWED" } }));
+      return;
+    }
+
+    if (pathname === "/api/accounts/antigravity/save" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => {
+        body += chunk;
+      });
+      req.on("end", async () => {
+        try {
+          const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
+          const accountId = sanitizeAccountId(String(parsed.id || parsed.label || "default"));
+          if (!accountId) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: "INVALID_ACCOUNT" } }));
+            return;
+          }
+          const label =
+            typeof parsed.label === "string" && parsed.label.trim()
+              ? parsed.label.trim()
+              : accountId;
+          const snap = await Effect.runPromise(readAntigravity({ accountId, accountLabel: label }));
+          await upsertConfiguredAccount({
+            provider: "antigravity",
+            id: accountId,
+            label,
+            monthlyPriceUsd:
+              typeof parsed.monthlyPriceUsd === "number" ? parsed.monthlyPriceUsd : undefined,
+          });
+          const updated = await writeConfig({
+            activeAntigravityAccountId: accountId,
+            antigravityCachedSnapshots: { [accountId]: snap },
+          });
+          cachedEnvelope = null;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ success: true, snapshot: snap, config: updated }));
+        } catch {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "ANTIGRAVITY_SAVE_FAILED" } }));
+        }
+      });
+      return;
+    }
+
     if (pathname === "/api/status") {
       try {
         const forceFresh = url.searchParams.get("fresh") === "1";
@@ -255,7 +373,7 @@ export async function createWebServer(
         }
 
         const ids = PROVIDER_METADATA.map((item) => item.id);
-        const snapshots = await Effect.runPromise(readAll(ids, providers));
+        const snapshots = await Effect.runPromise(readSnapshots(ids));
         const envelope = {
           schemaVersion: 1,
           generatedAt: new Date().toISOString(),
@@ -282,7 +400,7 @@ export async function createWebServer(
           providersList = (JSON.parse(cachedEnvelope.data) as { providers: any[] }).providers;
         } else {
           const ids = PROVIDER_METADATA.map((item) => item.id);
-          providersList = await Effect.runPromise(readAll(ids, providers));
+          providersList = await Effect.runPromise(readSnapshots(ids));
           const envelope = {
             schemaVersion: 1,
             generatedAt: new Date().toISOString(),
@@ -294,7 +412,15 @@ export async function createWebServer(
         const cfg = readConfigSync();
         const rawHorizon = url.searchParams.get("horizon");
         const rawWeight = url.searchParams.get("weight");
-        const basePortfolio = cfg.portfolio ?? createDefaultPortfolio(providersList);
+        const accountOverrides = (cfg.accounts ?? []).map((acc) => ({
+          providerId: acc.provider,
+          accountId: acc.id,
+          ...(acc.monthlyPriceUsd !== undefined ? { monthlyPriceUsd: acc.monthlyPriceUsd } : {}),
+          ...(acc.billingDay !== undefined ? { billingDay: acc.billingDay } : {}),
+          ...(acc.included !== undefined ? { included: acc.included } : {}),
+        }));
+        const basePortfolio =
+          cfg.portfolio ?? createDefaultPortfolio(providersList, { overrides: accountOverrides });
         const portfolio = {
           ...basePortfolio,
           horizon:

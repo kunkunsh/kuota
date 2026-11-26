@@ -217,6 +217,64 @@ describe("KuotaDashboard App & Views", () => {
     expect(html).toContain("Agg %");
   });
 
+  it("OverviewView renders Multi-Account Provider Pool cards and Total Pool aggregate", () => {
+    const snapshots: QuotaSnapshot[] = [
+      {
+        provider: "claude",
+        accountId: "personal",
+        accountLabel: "Personal",
+        status: "ok",
+        fetchedAt: "2026-11-27T05:00:00.000Z",
+        source: "claude-oauth-usage",
+        billingModel: "subscription",
+        planType: "Max 20x",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 80,
+            remainingPercent: 20,
+            resetAt: "2026-11-30T05:00:00.000Z",
+            windowSeconds: 604_800,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
+      },
+      {
+        provider: "claude",
+        accountId: "work",
+        accountLabel: "Work",
+        status: "ok",
+        fetchedAt: "2026-11-27T05:00:00.000Z",
+        source: "claude-oauth-usage",
+        billingModel: "subscription",
+        planType: "Pro",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 10,
+            remainingPercent: 90,
+            resetAt: "2026-12-01T05:00:00.000Z",
+            windowSeconds: 604_800,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <OverviewView snapshots={snapshots} now={new Date("2026-11-27T05:01:00.000Z")} />,
+    );
+    expect(html).toContain("Pool (2 accounts)");
+    expect(html).toContain("Personal");
+    expect(html).toContain("Work");
+    expect(html).toContain("Per-Account");
+  });
+
   it("creates valid React element for DataSyncView", () => {
     const el = <DataSyncView />;
     expect(React.isValidElement(el)).toBe(true);
