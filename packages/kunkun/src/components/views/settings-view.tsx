@@ -46,6 +46,7 @@ export function SettingsView() {
   const [menuBarMode, setMenuBarMode] = React.useState<string>("primary_percent");
   const [enableNotifications, setEnableNotifications] = React.useState<boolean>(true);
   const [notificationThreshold, setNotificationThreshold] = React.useState<number>(15);
+  const [claudeKeychainEnabled, setClaudeKeychainEnabled] = React.useState<boolean>(false);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
 
   const [updateStatus, setUpdateStatus] = React.useState<{
@@ -139,6 +140,9 @@ export function SettingsView() {
             if (cfg && typeof cfg.notificationThreshold === "number") {
               setNotificationThreshold(cfg.notificationThreshold);
             }
+            if (cfg && typeof cfg.claudeKeychainEnabled === "boolean") {
+              setClaudeKeychainEnabled(cfg.claudeKeychainEnabled);
+            }
           } catch {}
         } catch {
           // ignore
@@ -163,6 +167,9 @@ export function SettingsView() {
             }
             if (typeof data.showMenuBarIcon === "boolean") {
               setShowMenuBar(data.showMenuBarIcon);
+            }
+            if (typeof data.claudeKeychainEnabled === "boolean") {
+              setClaudeKeychainEnabled(data.claudeKeychainEnabled);
             }
             setKeychainSaved(saved);
             setKeyValues(vals);
@@ -205,6 +212,13 @@ export function SettingsView() {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("set_keychain_password", { provider: providerId, secret });
+        const existing = ((await invoke("get_user_config")) as any) || {};
+        await invoke("save_user_config", {
+          config: {
+            ...existing,
+            keychainProviders: { ...(existing.keychainProviders || {}), [providerId]: true },
+          },
+        });
         setKeychainSaved((prev) => ({ ...prev, [providerId]: true }));
         setStatusNotice(`Saved ${providerId} key securely to OS Keychain!`);
       } catch (err) {
@@ -231,6 +245,13 @@ export function SettingsView() {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         await invoke("delete_keychain_password", { provider: providerId });
+        const existing = ((await invoke("get_user_config")) as any) || {};
+        await invoke("save_user_config", {
+          config: {
+            ...existing,
+            keychainProviders: { ...(existing.keychainProviders || {}), [providerId]: false },
+          },
+        });
       } catch {
         // ignore
       }
@@ -331,6 +352,36 @@ export function SettingsView() {
           config: { ...existing, notificationThreshold: val },
         });
         setStatusNotice(`Warning alert threshold set to ${val}%`);
+      } catch {}
+    }
+    setTimeout(() => setStatusNotice(null), 3000);
+  };
+
+  const handleToggleClaudeKeychain = async (enabled: boolean) => {
+    setClaudeKeychainEnabled(enabled);
+    if (isDesktop) {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const existing = ((await invoke("get_user_config")) as any) || {};
+        await invoke("save_user_config", {
+          config: { ...existing, claudeKeychainEnabled: enabled },
+        });
+        setStatusNotice(
+          enabled
+            ? "Claude Keychain lookup enabled (requires restart/refresh)"
+            : "Claude Keychain lookup disabled",
+        );
+      } catch {}
+    } else {
+      try {
+        await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ claudeKeychainEnabled: enabled }),
+        });
+        setStatusNotice(
+          enabled ? "Claude Keychain lookup enabled" : "Claude Keychain lookup disabled",
+        );
       } catch {}
     }
     setTimeout(() => setStatusNotice(null), 3000);
@@ -646,8 +697,9 @@ export function SettingsView() {
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                 {[
+                  { id: "aggregate", label: "Aggregate %", preview: "33%" },
                   { id: "primary_percent", label: "Primary %", preview: "55%" },
-                  { id: "lowest_quota", label: "Lowest Quota", preview: "⚠️ 8%" },
+                  { id: "lowest_quota", label: "Lowest Quota", preview: "! 8%" },
                   { id: "wallet_spend", label: "Spend / Balance", preview: "$24.07" },
                   { id: "provider_label", label: "Provider + %", preview: "Claude 55%" },
                   { id: "icon_only", label: "Icon Only", preview: "—" },
@@ -883,6 +935,35 @@ export function SettingsView() {
                   </div>
                 );
               })}
+            </div>
+
+            {/* Claude Keychain Access (Explicit Opt-in, default OFF pending Owner D1) */}
+            <div className="flex items-center justify-between py-2 border-t border-slate-200 dark:border-zinc-800">
+              <div className="space-y-0.5 pr-4">
+                <div className="font-medium text-slate-800 dark:text-zinc-200 flex items-center space-x-1.5">
+                  <Lock className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
+                  <span>Claude Code Keychain OAuth Lookup (macOS)</span>
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Opt-in: read existing macOS Keychain item &quot;Claude Code-credentials&quot; to
+                  fetch live reset windows and pace ticks. Off by default; never logs or uploads
+                  tokens.
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Toggle Claude Code Keychain lookup"
+                onClick={() => handleToggleClaudeKeychain(!claudeKeychainEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  claudeKeychainEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-zinc-700"
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                    claudeKeychainEnabled ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
             </div>
 
             {/* Security Guarantee banner */}

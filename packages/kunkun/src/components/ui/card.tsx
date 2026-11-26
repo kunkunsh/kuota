@@ -5,7 +5,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        "rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#111113] text-slate-900 dark:text-zinc-100 shadow-sm",
+        "rounded-[14px] border border-[var(--app-border)] bg-[var(--app-surface)] text-[var(--app-text)] shadow-xs",
         className,
       )}
       {...props}
@@ -14,16 +14,13 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex flex-col space-y-1.5 p-5", className)} {...props} />;
+  return <div className={cn("flex flex-col space-y-1.5 p-4", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn(
-        "font-semibold leading-none tracking-tight text-slate-900 dark:text-zinc-100",
-        className,
-      )}
+      className={cn("font-semibold leading-none tracking-tight text-[var(--app-text)]", className)}
       {...props}
     />
   );
@@ -33,15 +30,18 @@ export function CardDescription({
   className,
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn("text-xs text-slate-500 dark:text-zinc-400", className)} {...props} />;
+  return <p className={cn("text-xs text-[var(--app-text-muted)]", className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-5 pt-0", className)} {...props} />;
+  return <div className={cn("p-4 pt-0", className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("flex items-center p-5 pt-0 text-xs text-zinc-400", className)} {...props} />
+    <div
+      className={cn("flex items-center p-4 pt-0 text-xs text-[var(--app-text-muted)]", className)}
+      {...props}
+    />
   );
 }

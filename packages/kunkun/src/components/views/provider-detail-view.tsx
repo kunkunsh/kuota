@@ -4,9 +4,8 @@ import { Badge } from "../ui/badge.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 import { PacedProgress } from "../paced-progress.js";
 import {
-  calculatePace,
   resolveIdealPace,
-  windowProfile,
+  windowPace,
   getProviderMeta,
   formatCurrencyAmount,
   type QuotaSnapshot,
@@ -189,7 +188,13 @@ export function ProviderDetailView({
                     </TableHeader>
                     <TableBody className="divide-y divide-slate-200 dark:divide-zinc-800/60">
                       {snapshot.windows.map((w) => {
-                        const pace = resolveIdealPace(w, snapshot.provider, new Date());
+                        const wPace = windowPace(w, new Date(), { fetchedAt: snapshot.fetchedAt });
+                        const legacyPace =
+                          wPace?.idealRemainingPercent == null
+                            ? resolveIdealPace(w, snapshot.provider, new Date())
+                            : null;
+                        const idealRemaining =
+                          wPace?.idealRemainingPercent ?? legacyPace?.idealRemainingPercent ?? null;
 
                         return (
                           <TableRow key={w.windowId}>
@@ -208,8 +213,10 @@ export function ProviderDetailView({
                             <TableCell className="w-36">
                               <PacedProgress
                                 remainingPercent={w.remainingPercent}
-                                idealRemainingPercent={pace ? 100 - pace.idealUsedPercent : null}
-                                quality={pace?.quality}
+                                idealRemainingPercent={idealRemaining}
+                                quality={wPace?.quality ?? legacyPace?.quality ?? "inferred"}
+                                freshness={wPace?.freshness ?? "fresh"}
+                                notStarted={wPace?.status === "idle"}
                                 heightClass="h-2"
                                 showLegend={false}
                                 barColor={

@@ -1,8 +1,7 @@
 import "./style.css";
 import * as React from "react";
-// @ts-ignore
 import { createRoot } from "react-dom/client";
-import { KuotaDashboard } from "./app.js";
+import { KuotaDashboard, type DashboardRoute } from "./app.js";
 import { MenuBarPopoverView } from "./components/views/menu-bar-popover-view.js";
 import { Loader } from "./components/kokonutui/loader.js";
 import { ThemeProvider } from "./lib/theme.js";
@@ -24,60 +23,425 @@ import {
   saveAgentUsageEnabled,
 } from "./agent-usage-client.js";
 
-// Offline fallback fixture data matching clean schema
-const mockSnapshots: QuotaSnapshot[] = [
-  {
-    provider: "claude",
-    status: "ok",
-    fetchedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
-    source: "claude-oauth-usage",
-    windows: [
+const H_MS = 3_600_000;
+const M_MS = 60_000;
+const D_MS = 24 * H_MS;
+
+function buildDemoSnapshots(scenario: string): QuotaSnapshot[] {
+  const now = Date.now();
+  const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+  const fetchedFresh = new Date(now - 40_000).toISOString();
+  const fetchedAging = new Date(now - 2 * H_MS).toISOString();
+
+  if (scenario === "fast") {
+    return [
       {
-        windowId: "weekly.all",
-        usedPercent: 55,
-        remainingPercent: 45,
-        resetAt: new Date(Date.now() + 3.5 * 86_400_000).toISOString(),
+        provider: "claude",
+        status: "ok",
+        fetchedAt: fetchedFresh,
+        source: "claude-oauth-usage",
+        billingModel: "subscription",
+        planType: "Max 20x",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 83,
+            remainingPercent: 17,
+            resetAt: iso(87 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "all",
+          },
+          {
+            windowId: "session.5h",
+            usedPercent: 91,
+            remainingPercent: 9,
+            resetAt: iso(72 * M_MS),
+            windowSeconds: 5 * 3600,
+            durationSource: "catalog",
+            cadence: "session",
+            scope: "all",
+          },
+          {
+            windowId: "weekly.opus",
+            usedPercent: 96,
+            remainingPercent: 4,
+            resetAt: iso(87 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "model",
+            scopeLabel: "Opus",
+          },
+        ],
+        errorCode: null,
       },
       {
-        windowId: "primary.5h",
-        usedPercent: 78,
-        remainingPercent: 22,
-        resetAt: new Date(Date.now() + 1.2 * 3_600_000).toISOString(),
+        provider: "codex",
+        status: "ok",
+        fetchedAt: fetchedFresh,
+        source: "codex-app-server",
+        billingModel: "subscription",
+        planType: "Pro",
+        windows: [
+          {
+            windowId: "secondary",
+            usedPercent: 88,
+            remainingPercent: 12,
+            resetAt: iso(54 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "provider",
+            cadence: "weekly",
+            scope: "all",
+          },
+          {
+            windowId: "primary",
+            usedPercent: 64,
+            remainingPercent: 36,
+            resetAt: iso(180 * M_MS),
+            windowSeconds: 5 * 3600,
+            durationSource: "provider",
+            cadence: "session",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
       },
-    ],
-    errorCode: null,
-  },
-  {
-    provider: "codex",
-    status: "ok",
-    fetchedAt: new Date(Date.now() - 6 * 60_000).toISOString(),
-    source: "codex-app-server",
-    windows: [
       {
-        windowId: "weekly.all",
-        usedPercent: 39,
-        remainingPercent: 61,
-        resetAt: new Date(Date.now() + 5.1 * 86_400_000).toISOString(),
+        provider: "antigravity",
+        status: "ok",
+        fetchedAt: fetchedFresh,
+        source: "agy-cli-print",
+        billingModel: "subscription",
+        planType: "Ultra",
+        windows: [
+          {
+            windowId: "gemini.weekly",
+            usedPercent: 22,
+            remainingPercent: 78,
+            resetAt: iso(122 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "family",
+            scopeLabel: "Gemini",
+          },
+          {
+            windowId: "claude-gpt.weekly",
+            usedPercent: 48,
+            remainingPercent: 52,
+            resetAt: iso(122 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "family",
+            scopeLabel: "Claude + GPT",
+          },
+        ],
+        errorCode: null,
       },
-    ],
-    errorCode: null,
-  },
-  {
-    provider: "antigravity",
-    status: "ok",
-    fetchedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
-    source: "agy-cli-probe",
-    windows: [
+    ];
+  }
+
+  if (scenario === "exhausted") {
+    return [
       {
-        windowId: "gemini.quota",
-        usedPercent: 50,
-        remainingPercent: 50,
-        resetAt: new Date(Date.now() + 5 * 3_600_000).toISOString(),
+        provider: "claude",
+        status: "ok",
+        fetchedAt: fetchedFresh,
+        source: "claude-oauth-usage",
+        billingModel: "subscription",
+        planType: "Max 20x",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 83,
+            remainingPercent: 17,
+            resetAt: iso(87 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "all",
+          },
+          {
+            windowId: "session.5h",
+            usedPercent: 58,
+            remainingPercent: 42,
+            resetAt: iso(160 * M_MS),
+            windowSeconds: 5 * 3600,
+            durationSource: "catalog",
+            cadence: "session",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
       },
-    ],
-    errorCode: null,
-  },
-];
+      {
+        provider: "codex",
+        status: "ok",
+        fetchedAt: fetchedFresh,
+        source: "codex-app-server",
+        billingModel: "subscription",
+        planType: "Pro",
+        windows: [
+          {
+            windowId: "secondary",
+            usedPercent: 100,
+            remainingPercent: 0,
+            resetAt: iso(193 * M_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "provider",
+            cadence: "weekly",
+            scope: "all",
+          },
+          {
+            windowId: "primary",
+            usedPercent: 100,
+            remainingPercent: 0,
+            resetAt: iso(100 * M_MS),
+            windowSeconds: 5 * 3600,
+            durationSource: "provider",
+            cadence: "session",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
+      },
+      {
+        provider: "antigravity",
+        status: "ok",
+        fetchedAt: fetchedFresh,
+        source: "agy-cli-print",
+        billingModel: "subscription",
+        planType: "Ultra",
+        windows: [
+          {
+            windowId: "gemini.weekly",
+            usedPercent: 20,
+            remainingPercent: 80,
+            resetAt: iso(122 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "family",
+            scopeLabel: "Gemini",
+          },
+          {
+            windowId: "claude-gpt.weekly",
+            usedPercent: 38,
+            remainingPercent: 62,
+            resetAt: iso(122 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "family",
+            scopeLabel: "Claude + GPT",
+          },
+        ],
+        errorCode: null,
+      },
+    ];
+  }
+
+  if (scenario === "degraded") {
+    return [
+      {
+        provider: "claude",
+        status: "ok",
+        fetchedAt: fetchedFresh,
+        source: "claude-oauth-usage",
+        billingModel: "subscription",
+        planType: "Max 20x",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 44,
+            remainingPercent: 56,
+            resetAt: iso(87 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "catalog",
+            cadence: "weekly",
+            scope: "all",
+          },
+          {
+            windowId: "session.5h",
+            usedPercent: 0,
+            remainingPercent: 100,
+            resetAt: null,
+            windowSeconds: 5 * 3600,
+            durationSource: "catalog",
+            cadence: "session",
+            scope: "all",
+            notStarted: true,
+          },
+        ],
+        errorCode: null,
+      },
+      {
+        provider: "codex",
+        status: "ok",
+        fetchedAt: fetchedAging,
+        source: "codex-app-server",
+        billingModel: "subscription",
+        planType: "Pro",
+        windows: [
+          {
+            windowId: "secondary",
+            usedPercent: 61,
+            remainingPercent: 39,
+            resetAt: iso(54 * H_MS),
+            windowSeconds: 7 * 86_400,
+            durationSource: "provider",
+            cadence: "weekly",
+            scope: "all",
+          },
+        ],
+        errorCode: null,
+      },
+      {
+        provider: "antigravity",
+        status: "unauthenticated",
+        fetchedAt: fetchedFresh,
+        source: "agy-cli-print",
+        billingModel: "subscription",
+        windows: [],
+        errorCode: "AUTH_REQUIRED",
+      },
+    ];
+  }
+
+  // "normal" scenario
+  return [
+    {
+      provider: "claude",
+      status: "ok",
+      fetchedAt: fetchedFresh,
+      source: "claude-oauth-usage",
+      billingModel: "subscription",
+      planType: "Max 20x",
+      windows: [
+        {
+          windowId: "weekly.all",
+          usedPercent: 44,
+          remainingPercent: 56,
+          resetAt: iso(87 * H_MS),
+          windowSeconds: 7 * 86_400,
+          durationSource: "catalog",
+          cadence: "weekly",
+          scope: "all",
+        },
+        {
+          windowId: "session.5h",
+          usedPercent: 32,
+          remainingPercent: 68,
+          resetAt: iso(130 * M_MS),
+          windowSeconds: 5 * 3600,
+          durationSource: "catalog",
+          cadence: "session",
+          scope: "all",
+        },
+        {
+          windowId: "weekly.opus",
+          usedPercent: 51,
+          remainingPercent: 49,
+          resetAt: iso(87 * H_MS),
+          windowSeconds: 7 * 86_400,
+          durationSource: "catalog",
+          cadence: "weekly",
+          scope: "model",
+          scopeLabel: "Opus",
+        },
+      ],
+      errorCode: null,
+    },
+    {
+      provider: "codex",
+      status: "ok",
+      fetchedAt: fetchedFresh,
+      source: "codex-app-server",
+      billingModel: "subscription",
+      planType: "Pro",
+      windows: [
+        {
+          windowId: "secondary",
+          usedPercent: 61,
+          remainingPercent: 39,
+          resetAt: iso(54 * H_MS),
+          windowSeconds: 7 * 86_400,
+          durationSource: "provider",
+          cadence: "weekly",
+          scope: "all",
+        },
+        {
+          windowId: "primary",
+          usedPercent: 18,
+          remainingPercent: 82,
+          resetAt: iso(245 * M_MS),
+          windowSeconds: 5 * 3600,
+          durationSource: "provider",
+          cadence: "session",
+          scope: "all",
+        },
+      ],
+      errorCode: null,
+    },
+    {
+      provider: "antigravity",
+      status: "ok",
+      fetchedAt: fetchedFresh,
+      source: "agy-cli-print",
+      billingModel: "subscription",
+      planType: "Ultra",
+      windows: [
+        {
+          windowId: "gemini.weekly",
+          usedPercent: 18,
+          remainingPercent: 82,
+          resetAt: iso(122 * H_MS),
+          windowSeconds: 7 * 86_400,
+          durationSource: "catalog",
+          cadence: "weekly",
+          scope: "family",
+          scopeLabel: "Gemini",
+        },
+        {
+          windowId: "claude-gpt.weekly",
+          usedPercent: 32,
+          remainingPercent: 68,
+          resetAt: iso(122 * H_MS),
+          windowSeconds: 7 * 86_400,
+          durationSource: "catalog",
+          cadence: "weekly",
+          scope: "family",
+          scopeLabel: "Claude + GPT",
+        },
+      ],
+      errorCode: null,
+    },
+    {
+      provider: "mimo",
+      status: "ok",
+      fetchedAt: fetchedFresh,
+      source: "xiaomi-token-plan",
+      billingModel: "subscription",
+      planType: "Token Plan",
+      windows: [
+        {
+          windowId: "monthly.token_plan",
+          usedPercent: 40,
+          remainingPercent: 60,
+          resetAt: iso(18 * D_MS),
+          windowSeconds: 30 * 86_400,
+          durationSource: "catalog",
+          cadence: "monthly",
+          scope: "all",
+        },
+      ],
+      errorCode: null,
+    },
+  ];
+}
 
 function computeSeriesFromEvents(events: readonly QuotaHistoryEventV1[]): Record<string, number[]> {
   const result: Record<string, number[]> = {};
@@ -90,7 +454,7 @@ function computeSeriesFromEvents(events: readonly QuotaHistoryEventV1[]): Record
     ) {
       const key = `${e.provider}/${e.windowId}`;
       if (!result[key]) result[key] = [];
-      result[key].push(e.usedPercent);
+      result[key]!.push(e.usedPercent);
     }
   }
   return result;
@@ -109,35 +473,37 @@ async function loadHistoryData(): Promise<{
   if (isTauri) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const hRes = await invoke<any>("get_quota_history", {});
+      const hRes = (await invoke("get_quota_history", {})) as { events?: QuotaHistoryEventV1[] };
       if (hRes && Array.isArray(hRes.events)) events = hRes.events;
-      const fRes = await invoke<any>("get_quota_forecast", {});
+      const fRes = (await invoke("get_quota_forecast", {})) as { forecasts?: QuotaForecastV1[] };
       if (fRes && Array.isArray(fRes.forecasts)) forecasts = fRes.forecasts;
       return { events, forecasts };
-    } catch (err) {
-      console.warn("Tauri history invoke failed, falling back to fetch", err);
+    } catch {
+      // ignore
     }
   }
 
   try {
     const hRes = await fetch("/api/history");
     if (hRes.ok) {
-      const hJson = await hRes.json();
+      const hJson = (await hRes.json()) as { events?: QuotaHistoryEventV1[] };
       if (hJson && Array.isArray(hJson.events)) events = hJson.events;
     }
     const fRes = await fetch("/api/forecast");
     if (fRes.ok) {
-      const fJson = await fRes.json();
+      const fJson = (await fRes.json()) as { forecasts?: QuotaForecastV1[] };
       if (fJson && Array.isArray(fJson.forecasts)) forecasts = fJson.forecasts;
     }
   } catch {
-    // offline fallback
+    // ignore
   }
 
   return { events, forecasts };
 }
 
-async function loadQuotaStatus(forceFresh = false): Promise<QuotaSnapshot[] | null> {
+async function loadQuotaStatus(
+  forceFresh = false,
+): Promise<{ snapshots: QuotaSnapshot[] | null; error: string | null }> {
   const isTauri =
     typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
 
@@ -145,13 +511,21 @@ async function loadQuotaStatus(forceFresh = false): Promise<QuotaSnapshot[] | nu
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       const command = forceFresh ? "refresh_quota" : "get_quota_status";
-      const json = await invoke<any>(command, { fresh: forceFresh });
-      console.log(`[Tauri ${command}] result:`, json);
+      const json = (await invoke(command, { fresh: forceFresh })) as {
+        providers?: QuotaSnapshot[];
+      };
       if (json && Array.isArray(json.providers) && json.providers.length > 0) {
-        return json.providers;
+        return { snapshots: json.providers, error: null };
       }
+      return {
+        snapshots: null,
+        error: "Desktop CLI probe returned no provider snapshots.",
+      };
     } catch (err) {
-      console.warn("Tauri invoke failed, falling back to fetch", err);
+      return {
+        snapshots: null,
+        error: `Could not reach Kuota desktop probe: ${err instanceof Error ? err.message : String(err)}`,
+      };
     }
   }
 
@@ -159,16 +533,26 @@ async function loadQuotaStatus(forceFresh = false): Promise<QuotaSnapshot[] | nu
     const endpoint = forceFresh ? "/api/status?fresh=1" : "/api/status";
     const res = await fetch(endpoint);
     if (res.ok) {
-      const json = await res.json();
+      const json = (await res.json()) as { providers?: QuotaSnapshot[] };
       if (json && Array.isArray(json.providers) && json.providers.length > 0) {
-        return json.providers;
+        return { snapshots: json.providers, error: null };
       }
+      return {
+        snapshots: null,
+        error: "Local API returned empty provider list.",
+      };
     }
+    return {
+      snapshots: null,
+      error: `Local status API returned HTTP ${res.status}.`,
+    };
   } catch {
-    // offline or static fallback
+    return {
+      snapshots: null,
+      error:
+        "Could not connect to Kuota local status server (/api/status). Start `kuota web` or `kuota serve` to load live provider quotas.",
+    };
   }
-
-  return null;
 }
 
 function detectIsTray(): boolean {
@@ -186,7 +570,11 @@ function detectIsTray(): boolean {
     return true;
   }
   try {
-    const label = (window as any)?.__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
+    const label = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } };
+      }
+    )?.__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
     if (label === "tray") return true;
   } catch {}
   return false;
@@ -194,13 +582,17 @@ function detectIsTray(): boolean {
 
 function DevApp() {
   const params = new URLSearchParams(window.location.search);
-  const initialRoute = (params.get("route") || "overview") as any;
-  const islandMode = (params.get("mode") || "launcher") as any;
+  const initialRoute = (params.get("route") || "overview") as DashboardRoute;
+  const islandMode = (params.get("mode") || "launcher") as "launcher" | "island";
+  const demoScenario = params.get("demo");
   const [isTray, setIsTray] = React.useState<boolean>(detectIsTray);
-  const [snapshots, setSnapshots] = React.useState<QuotaSnapshot[]>([]);
+  const [snapshots, setSnapshots] = React.useState<QuotaSnapshot[]>(() =>
+    demoScenario ? buildDemoSnapshots(demoScenario) : [],
+  );
+  const [statusError, setStatusError] = React.useState<string | null>(null);
   const [historyEvents, setHistoryEvents] = React.useState<QuotaHistoryEventV1[]>([]);
   const [forecasts, setForecasts] = React.useState<QuotaForecastV1[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [loading, setLoading] = React.useState(!demoScenario);
   const [agentUsage, setAgentUsage] = React.useState<AgentUsageSnapshotV1 | null>(null);
   const [agentUsageEnabled, setAgentUsageEnabled] = React.useState(false);
   const [agentUsageError, setAgentUsageError] = React.useState<string | null>(null);
@@ -248,6 +640,12 @@ function DevApp() {
     }
   }, [agentUsageEnabled]);
 
+  React.useEffect(() => {
+    if (agentUsageEnabled) {
+      void refreshAgentUsage();
+    }
+  }, [agentUsageEnabled, refreshAgentUsage]);
+
   const enableAgentUsage = React.useCallback(async () => {
     agentUsagePreferenceVersion.current += 1;
     try {
@@ -257,7 +655,9 @@ function DevApp() {
       setAgentUsageError(null);
       setAgentUsageEnabled(true);
     } catch {
-      setAgentUsageError("Could not enable local agent tracking. Check local config and try again.");
+      setAgentUsageError(
+        "Could not enable local agent tracking. Check local config and try again.",
+      );
     }
   }, []);
 
@@ -301,9 +701,15 @@ function DevApp() {
 
   const fetchLiveStatus = React.useCallback(
     async (forceFresh = false) => {
+      if (demoScenario) {
+        setSnapshots(buildDemoSnapshots(demoScenario));
+        setStatusError(null);
+        setLoading(false);
+        return;
+      }
       try {
         setLoading(true);
-        const [data, histData] = await Promise.all([
+        const [statusRes, histData] = await Promise.all([
           loadQuotaStatus(forceFresh),
           loadHistoryData(),
         ]);
@@ -313,23 +719,32 @@ function DevApp() {
           setForecasts(histData.forecasts);
         }
 
-        if (data && data.length > 0) {
-          setSnapshots(data);
+        if (statusRes.snapshots && statusRes.snapshots.length > 0) {
+          setSnapshots(statusRes.snapshots);
+          setStatusError(null);
           if (
             typeof window !== "undefined" &&
             ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
           ) {
             try {
               const { invoke } = await import("@tauri-apps/api/core");
-              const userCfg = ((await invoke("get_user_config")) as any) || {};
+              const userCfg =
+                ((await invoke("get_user_config")) as {
+                  menuBarDisplayMode?: MenuBarDisplayMode;
+                  enableNotifications?: boolean;
+                  notificationThreshold?: number;
+                }) || {};
               const displayMode = (userCfg.menuBarDisplayMode || "icon_only") as MenuBarDisplayMode;
-              const title = computeTrayTitle(data, displayMode);
+              const title = computeTrayTitle(statusRes.snapshots, displayMode);
               await invoke("update_tray_title", { title });
 
-              // Notifications check
               if (userCfg.enableNotifications !== false && prevSnapshotsRef.current.length > 0) {
                 const threshold = userCfg.notificationThreshold || 15;
-                const alerts = detectQuotaAlertEvents(data, prevSnapshotsRef.current, threshold);
+                const alerts = detectQuotaAlertEvents(
+                  statusRes.snapshots,
+                  prevSnapshotsRef.current,
+                  threshold,
+                );
                 for (const alert of alerts) {
                   const pMeta = getProviderMeta(alert.provider);
                   if (alert.type === "low_quota") {
@@ -349,31 +764,31 @@ function DevApp() {
                   }
                 }
               }
-              prevSnapshotsRef.current = data;
+              prevSnapshotsRef.current = statusRes.snapshots;
             } catch {}
           }
-        } else if (snapshots.length === 0) {
-          setSnapshots(mockSnapshots);
+        } else {
+          // D5 fix: never silently fake live data with mockSnapshots
+          setStatusError(statusRes.error ?? "No provider snapshots returned.");
         }
-      } catch {
-        if (snapshots.length === 0) {
-          setSnapshots(mockSnapshots);
-        }
+      } catch (err) {
+        setStatusError(err instanceof Error ? err.message : String(err));
       } finally {
         setLoading(false);
       }
     },
-    [snapshots.length],
+    [demoScenario],
   );
 
   React.useEffect(() => {
-    (window as any).__KUOTA_REFRESH = () => fetchLiveStatus(true);
+    (window as unknown as { __KUOTA_REFRESH?: () => Promise<void> }).__KUOTA_REFRESH = () =>
+      fetchLiveStatus(true);
     void fetchLiveStatus(false);
   }, [fetchLiveStatus]);
 
   if (loading && snapshots.length === 0) {
     return (
-      <div className="flex items-center justify-center h-screen w-full bg-slate-50 dark:bg-[#09090b] text-slate-900 dark:text-zinc-100">
+      <div className="flex h-screen w-full items-center justify-center bg-[var(--app-bg)] text-[var(--app-text)]">
         <Loader
           size="md"
           title="Connecting to local AI quota providers..."
@@ -403,6 +818,7 @@ function DevApp() {
       forecasts={forecasts}
       series={computeSeriesFromEvents(historyEvents)}
       events={historyEvents}
+      statusError={statusError}
       isRefreshing={loading}
       onRefresh={() => fetchLiveStatus(true)}
       agentUsage={agentUsage}

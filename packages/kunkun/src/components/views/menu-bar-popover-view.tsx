@@ -1,19 +1,33 @@
 import * as React from "react";
 import {
-  getProviderMeta,
+  aggregateQuota,
+  computeTrayTitle,
+  createDefaultPortfolio,
   formatCurrencyAmount,
+  formatFractionPercent,
+  formatPaceDeltaLabel,
+  formatPaceStatusLabel,
+  formatRemainingDuration,
+  formatResetDate,
+  formatWindowLabel,
+  getProviderBrandColor,
+  getProviderMeta,
   isBalanceFirst,
   resolveIdealPace,
-  computeTrayTitle,
+  sortWindowsForDisplay,
+  windowPace,
   type MenuBarDisplayMode,
-  type QuotaSnapshot,
-  type QuotaWindow,
   type QuotaForecastV1,
   type QuotaHistoryEventV1,
+  type QuotaHorizon,
+  type QuotaSnapshot,
+  type WeightMode,
 } from "@kuota/core";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { KuotaLogo } from "../ui/kuota-logo.js";
-import { ThemeToggleButton } from "../../lib/theme.js";
+import { AggregateBar } from "../aggregate-bar.js";
+import { PacedProgress } from "../paced-progress.js";
+import { ThemeToggleButton, useTheme } from "../../lib/theme.js";
 import { useI18n, LanguageToggleButton } from "../../lib/i18n.js";
 import {
   checkForUpdates,
@@ -24,24 +38,13 @@ import {
 import { cn } from "../../lib/utils.js";
 import {
   Settings,
-  Power,
   RefreshCw,
   Clock,
-  Wallet,
-  Activity,
-  Layers,
   Search,
   X,
-  ExternalLink,
   ChevronRight,
-  TrendingUp,
   Coins,
   LayoutGrid,
-  Zap,
-  ShieldCheck,
-  Flame,
-  CheckCircle2,
-  AlertTriangle,
   Sparkles,
   ArrowRight,
   Copy,
@@ -60,90 +63,18 @@ export interface MenuBarPopoverViewProps {
   onQuit?: () => void;
 }
 
-function formatRemainingDuration(ms: number | null): string {
-  if (ms === null || ms <= 0) return "Now";
-  const totalMinutes = Math.floor(ms / 60_000);
-  const days = Math.floor(totalMinutes / (24 * 60));
-  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
-  const minutes = totalMinutes % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
-}
-
-function formatResetDate(dateStr: string): string {
-  try {
-    const date = new Date(dateStr);
-    const monthNames = [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ];
-    const m = monthNames[date.getMonth()];
-    const d = date.getDate();
-    const hh = String(date.getHours()).padStart(2, "0");
-    const mm = String(date.getMinutes()).padStart(2, "0");
-    return `${m} ${d} ${hh}:${mm}`;
-  } catch {
-    return dateStr;
-  }
-}
-
-function sortWindowsForDisplay(windows: readonly QuotaWindow[]): QuotaWindow[] {
-  return [...windows].sort((a, b) => {
-    const getScore = (w: QuotaWindow) => {
-      const id = w.windowId.toLowerCase();
-      if (id.includes("token_plan") || id.includes("month")) return 10;
-      if (id.includes("week")) return 8;
-      if (
-        id.includes("session") ||
-        id.includes("5h") ||
-        id.includes("rolling") ||
-        id.includes("primary")
-      )
-        return 6;
-      if (id.includes("day") || id.includes("daily") || id.includes("secondary")) return 4;
-      return 1;
-    };
-    return getScore(b) - getScore(a);
-  });
-}
-
-function formatWindowLabel(windowId: string): string {
-  const lower = windowId.toLowerCase();
-  if (lower.includes("token_plan") || lower.includes("token-plan")) return "Monthly Token Plan";
-  if (lower.includes("month")) return "Monthly Limit";
-  if (lower.includes("week")) return "Weekly Quota";
-  if (lower.includes("session") || lower.includes("rolling")) return "5-Hour Session Window";
-  if (lower.includes("5h")) return "5-Hour Session Window";
-  if (lower.includes("primary")) return "Primary Session Limit";
-  if (lower.includes("secondary")) return "Secondary Limit";
-  if (lower.includes("daily") || lower.includes("day")) return "Daily Quota";
-  if (lower.includes("sonnet")) return "Claude Sonnet Limit";
-  if (lower.includes("gemini")) return "Gemini Quota";
-  if (lower.includes("completions")) return "7-Day Usage Activity";
-  return windowId.charAt(0).toUpperCase() + windowId.slice(1);
-}
-
 export function MenuBarPopoverView({
   snapshots,
-  forecasts = [],
+  forecasts: _forecasts = [],
   events = [],
   isRefreshing = false,
   onRefresh,
   onOpenDashboard,
   onQuit,
 }: MenuBarPopoverViewProps) {
+  const { resolvedTheme } = useTheme();
   const { t, lang } = useI18n();
+  const isZh = lang === "zh";
 
   const [updateCheck, setUpdateCheck] = React.useState<{
     checking: boolean;
@@ -189,25 +120,24 @@ export function MenuBarPopoverView({
     }
   };
 
-  // Only show active/configured providers
-  const activeSnapshots = React.useMemo(() => {
-    return snapshots.filter((s) => {
-      if (s.status === "ok") return true;
-      if (s.windows && s.windows.length > 0) return true;
-      if (s.balance && s.balance.balances && s.balance.balances.length > 0) return true;
-      return false;
-    });
-  }, [snapshots]);
+  const activeSnapshots = React.useMemo(
+    () =>
+      snapshots.filter((s) => {
+        if (s.status === "ok" || s.status === "partial") return true;
+        if (s.windows && s.windows.length > 0) return true;
+        if (s.balance && s.balance.balances && s.balance.balances.length > 0) return true;
+        return false;
+      }),
+    [snapshots],
+  );
 
-  // View mode: "overview" (default) or a specific providerId
   const [activeTab, setActiveTab] = React.useState<string>("overview");
-
-  // Search input state
   const [searchQuery, setSearchQuery] = React.useState<string>("");
   const [copiedFallback, setCopiedFallback] = React.useState<boolean>(false);
   const [popoverSize, setPopoverSize] = React.useState<"standard" | "tall" | "compact">("standard");
+  const [horizon, setHorizon] = React.useState<QuotaHorizon>("budget");
+  const [weightMode, setWeightMode] = React.useState<WeightMode>("price");
 
-  // Frontmost App Intelligence (CodexBar feature parity)
   const [frontmostInfo, setFrontmostInfo] = React.useState<{
     appName: string;
     bundleId?: string;
@@ -235,15 +165,14 @@ export function MenuBarPopoverView({
       } catch {}
     };
 
-    checkFrontmost();
-    const interval = setInterval(checkFrontmost, 4000);
+    void checkFrontmost();
+    const interval = setInterval(() => void checkFrontmost(), 4000);
     return () => {
       mounted = false;
       clearInterval(interval);
     };
   }, []);
 
-  // Menu bar tray title mode
   const [trayMode, setTrayMode] = React.useState<MenuBarDisplayMode>(() => {
     if (typeof window === "undefined") return "icon_only";
     try {
@@ -317,7 +246,6 @@ export function MenuBarPopoverView({
     setTimeout(() => setCopiedFallback(false), 2000);
   };
 
-  // Filtered providers based on search
   const filteredSnapshots = React.useMemo(() => {
     if (!searchQuery.trim()) return activeSnapshots;
     const q = searchQuery.toLowerCase().trim();
@@ -337,6 +265,16 @@ export function MenuBarPopoverView({
     if (activeTab === "overview") return null;
     return activeSnapshots.find((s) => s.provider === activeTab) || activeSnapshots[0];
   }, [activeSnapshots, activeTab]);
+
+  const now = new Date();
+  const portfolio = React.useMemo(
+    () => createDefaultPortfolio(activeSnapshots, { horizon, weightMode }),
+    [activeSnapshots, horizon, weightMode],
+  );
+  const aggregate = React.useMemo(
+    () => aggregateQuota(snapshots, portfolio, now),
+    [snapshots, portfolio],
+  );
 
   const handleOpenDashboard = async () => {
     if (
@@ -389,13 +327,10 @@ export function MenuBarPopoverView({
   const hasBalance = Boolean(
     selectedSnapshot?.balance && selectedSnapshot.balance.balances.length > 0,
   );
-  const isBalancePriority = selectedSnapshot ? isBalanceFirst(selectedSnapshot) : false;
-
   const isExhaustedSelected =
     selectedSnapshot?.windows.some((w) => (w.remainingPercent ?? 100) <= 0) ||
     selectedSnapshot?.errorCode === "QUOTA_EXHAUSTED";
 
-  // Smart Quota Fallback Advisor: find optimal active alternative provider when quota is exhausted
   const fallbackAdvisor = React.useMemo(() => {
     if (!selectedSnapshot || !isExhaustedSelected) return null;
     const candidates = activeSnapshots.filter((s) => {
@@ -413,15 +348,15 @@ export function MenuBarPopoverView({
       const bBal = b.balance?.balances[0]?.totalBalance ?? 0;
       return bWin + bBal * 10 - (aWin + aBal * 10);
     });
-    const best = candidates[0];
+    const best = candidates[0]!;
     const bestMeta = getProviderMeta(best.provider);
     let desc = "";
     if (best.windows.length > 0 && best.windows[0]?.remainingPercent != null) {
       desc = `${best.windows[0].remainingPercent.toFixed(0)}% remaining`;
     } else if (best.balance && best.balance.balances.length > 0) {
       desc = formatCurrencyAmount(
-        best.balance.balances[0].totalBalance,
-        best.balance.balances[0].currency,
+        best.balance.balances[0]!.totalBalance,
+        best.balance.balances[0]!.currency,
       );
     } else {
       desc = "Ready & funded";
@@ -429,16 +364,15 @@ export function MenuBarPopoverView({
     return { provider: best.provider, meta: bestMeta, desc };
   }, [selectedSnapshot, isExhaustedSelected, activeSnapshots]);
 
-  // Real 7-day usage telemetry calculated from real events (CodexBar mini chart)
   const barChartData = React.useMemo(() => {
     const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const now = new Date();
+    const dNow = new Date();
     const result: { day: string; value: number; height: number; peak?: boolean; label?: string }[] =
       [];
 
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(now.getTime() - i * 86_400_000);
-      const dayName = days[d.getDay()];
+      const d = new Date(dNow.getTime() - i * 86_400_000);
+      const dayName = days[d.getDay()] ?? "";
       const datePrefix = d.toISOString().slice(0, 10);
 
       const dayEvents = events.filter(
@@ -452,11 +386,7 @@ export function MenuBarPopoverView({
         }
       }
 
-      result.push({
-        day: dayName,
-        value: maxUsage,
-        height: 0,
-      });
+      result.push({ day: dayName, value: maxUsage, height: 0 });
     }
 
     const maxVal = Math.max(...result.map((r) => r.value), 0);
@@ -473,15 +403,13 @@ export function MenuBarPopoverView({
   }, [events, selectedSnapshot?.provider]);
 
   return (
-    <div className="flex flex-col h-screen w-full select-none bg-white/95 dark:bg-zinc-950/95 text-slate-900 dark:text-zinc-100 font-sans antialiased border border-slate-200 dark:border-zinc-800/80 rounded-2xl shadow-2xl overflow-hidden backdrop-blur-2xl transition-colors duration-200">
-      {/* 1. Header Bar: App branding + Theme Switch + Quick Refresh */}
-      <div className="flex items-center justify-between px-3.5 pt-3 pb-2 border-b border-slate-200 dark:border-zinc-800/60 bg-slate-100/70 dark:bg-zinc-900/40 shrink-0">
+    <div className="flex h-screen w-full select-none flex-col overflow-hidden rounded-[18px] border border-[var(--app-border-strong)] bg-[var(--app-bg)] text-[var(--app-text)] antialiased shadow-2xl">
+      {/* 1. Header */}
+      <div className="flex shrink-0 items-center justify-between border-b border-[var(--app-border)] bg-[var(--app-sidebar)] px-3.5 pt-3 pb-2">
         <div className="flex items-center space-x-2">
-          <KuotaLogo className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-          <span className="text-xs font-bold tracking-wider text-slate-900 dark:text-zinc-100">
-            KUOTA
-          </span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+          <KuotaLogo className="h-4 w-4 text-[var(--app-accent)]" />
+          <span className="text-xs font-bold tracking-wider text-[var(--app-text)]">KUOTA</span>
+          <span className="rounded-full border border-[var(--app-border-strong)] bg-[var(--app-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--app-accent)]">
             {t("header.hud")}
           </span>
         </div>
@@ -491,13 +419,13 @@ export function MenuBarPopoverView({
           <button
             type="button"
             onClick={handleCycleSize}
-            title={`Toggle popover size (${popoverSize === "standard" ? "Standard (720px) -> Tall (860px)" : popoverSize === "tall" ? "Tall (860px) -> Compact (580px)" : "Compact (580px) -> Standard (720px)"})`}
-            className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-slate-200/60 dark:hover:bg-zinc-800/70 transition-colors"
+            title="Cycle popover size"
+            className="rounded-md p-1.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] transition-colors cursor-pointer"
           >
             {popoverSize === "tall" ? (
-              <Minimize2 className="w-3.5 h-3.5" />
+              <Minimize2 className="h-3.5 w-3.5" />
             ) : (
-              <Maximize2 className="w-3.5 h-3.5" />
+              <Maximize2 className="h-3.5 w-3.5" />
             )}
           </button>
           <button
@@ -505,39 +433,35 @@ export function MenuBarPopoverView({
             onClick={() => onRefresh?.()}
             disabled={isRefreshing}
             title="Refresh quota telemetry (⌘R)"
-            className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-slate-200/60 dark:hover:bg-zinc-800/70 transition-colors disabled:opacity-50"
+            className="rounded-md p-1.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] transition-colors disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw
-              className={cn(
-                "w-3.5 h-3.5",
-                isRefreshing && "animate-spin text-emerald-500 dark:text-emerald-400",
-              )}
+              className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin text-[var(--app-accent)]")}
             />
           </button>
         </div>
       </div>
 
-      {/* 2. Top Segmented Navigation Tabs (CodexBar style: [Overview] [Codex] [Claude] ...) */}
-      <div className="px-2.5 py-2 border-b border-slate-200 dark:border-zinc-800/60 bg-slate-50/80 dark:bg-zinc-900/25 shrink-0">
-        <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar scroll-smooth py-0.5">
-          {/* Overview Tab Button */}
+      {/* 2. Top Segmented Rail */}
+      <div className="shrink-0 border-b border-[var(--app-border)] bg-[var(--app-sidebar)] px-2.5 py-2">
+        <div className="flex items-center space-x-1 overflow-x-auto rounded-[10px] border border-[var(--app-border)] bg-[var(--app-track)] p-0.5">
           <button
+            type="button"
             onClick={() => {
               setActiveTab("overview");
               setSearchQuery("");
             }}
             className={cn(
-              "flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl transition-all duration-150 shrink-0 text-xs font-medium",
+              "flex shrink-0 items-center space-x-1.5 rounded-[8px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
               activeTab === "overview"
-                ? "bg-blue-600/90 text-white shadow-md ring-1 ring-blue-400/40"
-                : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200 hover:bg-slate-200/50 dark:hover:bg-zinc-800/50",
+                ? "bg-[var(--app-accent-soft)] text-[var(--app-text)]"
+                : "text-[var(--app-text-muted)] hover:text-[var(--app-text)]",
             )}
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
+            <LayoutGrid className="h-3.5 w-3.5" />
             <span>{t("nav.overview")}</span>
           </button>
 
-          {/* Provider Specific Tabs */}
           {activeSnapshots.map((snap) => {
             const isSelected = activeTab === snap.provider;
             const pMeta = getProviderMeta(snap.provider);
@@ -548,19 +472,20 @@ export function MenuBarPopoverView({
             return (
               <button
                 key={snap.provider}
+                type="button"
                 onClick={() => setActiveTab(snap.provider)}
                 title={`${pMeta.name} (${pMeta.defaultPlan})`}
                 className={cn(
-                  "relative flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl transition-all duration-150 shrink-0 text-xs font-medium",
+                  "relative flex shrink-0 items-center space-x-1.5 rounded-[8px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
                   isSelected
-                    ? "bg-blue-600/90 text-white shadow-md ring-1 ring-blue-400/40"
-                    : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50",
+                    ? "bg-[var(--app-accent-soft)] text-[var(--app-text)]"
+                    : "text-[var(--app-text-muted)] hover:text-[var(--app-text)]",
                 )}
               >
-                <ProviderIcon provider={snap.provider} size={15} />
-                <span>{pMeta.name}</span>
+                <ProviderIcon provider={snap.provider} size={14} />
+                <span>{pMeta.shortName}</span>
                 {isExhausted && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 ring-2 ring-zinc-900 shrink-0" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--danger)]" />
                 )}
               </button>
             );
@@ -568,67 +493,64 @@ export function MenuBarPopoverView({
         </div>
       </div>
 
-      {/* 3. Search Bar (Supports filtering across many providers) */}
-      <div className="px-3.5 py-2 border-b border-slate-200 dark:border-zinc-800/50 bg-slate-50/80 dark:bg-zinc-950/60 shrink-0">
-        <div className="relative flex items-center w-full">
-          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 absolute left-2.5 pointer-events-none" />
+      {/* 3. Search Bar */}
+      <div className="shrink-0 border-b border-[var(--app-border)] bg-[var(--app-bg)] px-3.5 py-2">
+        <div className="relative flex w-full items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--app-text-tertiary)]" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t("header.search_placeholder")}
-            className="w-full bg-white dark:bg-zinc-900/80 border border-slate-200 dark:border-zinc-800/80 rounded-lg pl-8 pr-7 py-1 text-xs text-slate-900 dark:text-zinc-200 placeholder-slate-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-500/60 transition-colors shadow-xs"
+            className="w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] py-1 pl-8 pr-7 text-xs text-[var(--app-text)] placeholder-[var(--app-text-tertiary)] focus:border-[var(--app-accent)] focus:outline-none"
           />
           {searchQuery && (
             <button
+              type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-2 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 p-0.5"
+              className="absolute right-2 p-0.5 text-[var(--app-text-tertiary)] hover:text-[var(--app-text)]"
             >
-              <X className="w-3 h-3" />
+              <X className="h-3 w-3" />
             </button>
           )}
         </div>
       </div>
 
-      {/* 4. Main Dynamic Body Area */}
-      <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3.5 divide-y divide-slate-200 dark:divide-zinc-800/50">
-        {/* VIEW A: Focused Provider View (1:1 Replica of CodexBar Details!) */}
+      {/* 4. Body */}
+      <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
         {activeTab !== "overview" && selectedSnapshot && meta ? (
           <div className="space-y-3">
-            {/* 1. Header with Account email and Plan */}
             <div className="flex items-start justify-between">
               <div>
                 <div className="flex items-center space-x-2">
-                  <h3 className="text-base font-bold text-zinc-100">{meta.name}</h3>
+                  <h3 className="text-base font-bold text-[var(--app-text)]">{meta.name}</h3>
                   {isExhaustedSelected && (
-                    <span className="text-[10px] font-semibold text-rose-400 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
-                      Exhausted
+                    <span className="rounded border border-red-500/30 bg-red-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--danger)]">
+                      {isZh ? "已耗尽" : "Exhausted"}
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-zinc-500 mt-0.5">Updated just now</div>
+                <div className="mt-0.5 text-[11px] text-[var(--app-text-tertiary)]">
+                  {selectedSnapshot.source}
+                </div>
               </div>
               <div className="text-right">
-                <div className="text-xs text-zinc-300 font-medium truncate max-w-[150px]">
-                  {meta.source || "Personal Account"}
-                </div>
-                <div className="text-[11px] font-semibold text-blue-400 mt-0.5">
-                  {meta.defaultPlan || "Pro Tier"}
+                <div className="text-xs font-semibold text-[var(--app-accent)]">
+                  {selectedSnapshot.planType || meta.defaultPlan}
                 </div>
               </div>
             </div>
 
-            {/* Smart Fallback Advisor Banner when quota is depleted */}
             {fallbackAdvisor && (
-              <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/15 to-orange-500/10 border border-amber-500/30 space-y-2">
-                <div className="flex items-center space-x-1.5 text-amber-400 font-semibold text-xs">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Smart Fallback Recommendation</span>
+              <div className="space-y-2 rounded-[12px] border border-amber-500/30 bg-amber-500/10 p-3">
+                <div className="flex items-center space-x-1.5 text-xs font-semibold text-[var(--warn)]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{isZh ? "建议切换订阅" : "Smart Fallback"}</span>
                 </div>
-                <div className="text-[11px] text-zinc-300 leading-relaxed">
-                  {meta.name} quota is exhausted. Switch to{" "}
-                  <strong className="text-white">{fallbackAdvisor.meta.name}</strong> (
-                  {fallbackAdvisor.desc}) to continue workflow without interruption.
+                <div className="text-[11px] text-[var(--app-text-muted)]">
+                  {meta.shortName} exhausted. Switch to{" "}
+                  <strong className="text-[var(--app-text)]">{fallbackAdvisor.meta.name}</strong> (
+                  {fallbackAdvisor.desc}).
                 </div>
                 <div className="flex items-center space-x-2 pt-0.5">
                   <button
@@ -637,452 +559,256 @@ export function MenuBarPopoverView({
                       setActiveTab(fallbackAdvisor.provider);
                       setSearchQuery("");
                     }}
-                    className="flex-1 flex items-center justify-center space-x-1.5 py-1.5 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-200 text-xs font-medium transition-colors"
+                    className="flex flex-1 items-center justify-center space-x-1.5 rounded-lg border border-amber-500/30 bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-[var(--app-text)] hover:bg-amber-500/30 cursor-pointer"
                   >
                     <ProviderIcon provider={fallbackAdvisor.provider} size={13} />
-                    <span>Focus {fallbackAdvisor.meta.name}</span>
-                    <ArrowRight className="w-3 h-3 ml-0.5" />
+                    <span>Focus {fallbackAdvisor.meta.shortName}</span>
+                    <ArrowRight className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleCopyFallback(fallbackAdvisor.provider)}
-                    title="Copy terminal fallback switch snippet"
-                    className="flex items-center justify-center space-x-1 py-1.5 px-2.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 text-xs font-medium transition-colors"
+                    className="flex items-center space-x-1 rounded-lg border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-2.5 py-1.5 text-xs text-[var(--app-text)] cursor-pointer"
                   >
                     {copiedFallback ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-400" />
-                        <span className="text-[11px] text-emerald-400">Copied</span>
-                      </>
+                      <Check className="h-3 w-3 text-[var(--ok)]" />
                     ) : (
-                      <>
-                        <Copy className="w-3 h-3 text-amber-300" />
-                        <span className="text-[11px]">Copy CLI</span>
-                      </>
+                      <Copy className="h-3 w-3" />
                     )}
+                    <span className="text-[11px]">{copiedFallback ? "Copied" : "CLI"}</span>
                   </button>
                 </div>
               </div>
             )}
 
-            {/* 2. Quota Windows & Pacing Bar (CodexBar Pacing & Reserve Bar) */}
-            {sortedWindows.length > 0 ? (
+            {sortedWindows.length > 0 && (
               <div className="space-y-2">
-                {sortedWindows.map((win, idx) => {
-                  const label = formatWindowLabel(win.windowId);
-                  const remPercent = Math.min(100, Math.max(0, win.remainingPercent ?? 0));
-                  const isExhausted = remPercent <= 0 || (win.usedPercent ?? 0) >= 100;
-                  const remainingMs = win.resetAt
-                    ? new Date(win.resetAt).getTime() - Date.now()
-                    : null;
-                  const pace = resolveIdealPace(win, selectedSnapshot.provider, new Date());
-
-                  // White pace marker: where your remaining quota SHOULD be based on elapsed time
-                  const idealRemPercent = pace
-                    ? Math.min(100, Math.max(0, pace.idealRemainingPercent))
-                    : null;
-                  const paceDelta = idealRemPercent !== null ? remPercent - idealRemPercent : null;
-                  const isOverspent = paceDelta !== null && paceDelta < -4;
-                  const isConserving = paceDelta !== null && paceDelta > 4;
-
-                  // Brand-tinted progress fill: represents REMAINING quota
-                  const barColor = isExhausted
-                    ? "bg-rose-500"
-                    : isOverspent
-                      ? selectedSnapshot.provider === "claude"
-                        ? "bg-[#da7756]"
-                        : "bg-amber-400"
-                      : selectedSnapshot.provider === "claude"
-                        ? "bg-[#da7756]"
-                        : selectedSnapshot.provider === "codex"
-                          ? "bg-[#5c82ff]"
-                          : selectedSnapshot.provider === "antigravity"
-                            ? "bg-emerald-500"
-                            : selectedSnapshot.provider === "opencodego"
-                              ? "bg-emerald-400"
-                              : "bg-cyan-400";
+                {sortedWindows.map((win) => {
+                  const brandColor = getProviderBrandColor(
+                    selectedSnapshot.provider,
+                    resolvedTheme,
+                  );
+                  const wPace = windowPace(win, now, { fetchedAt: selectedSnapshot.fetchedAt });
+                  const legacyPace =
+                    wPace?.idealRemainingPercent == null
+                      ? resolveIdealPace(win, selectedSnapshot.provider, now)
+                      : null;
+                  const idealRem =
+                    wPace?.idealRemainingPercent ?? legacyPace?.idealRemainingPercent ?? null;
+                  const rem = wPace ? wPace.remaining * 100 : (win.remainingPercent ?? 0);
+                  const resetMs = win.resetAt ? Date.parse(win.resetAt) - now.getTime() : null;
 
                   return (
                     <div
                       key={win.windowId}
-                      className="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800/80 space-y-2"
+                      className="space-y-2 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-3"
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2">
-                          <span className="text-sm font-bold text-zinc-100">{label}</span>
-                          <span
-                            className={cn(
-                              "text-sm font-extrabold font-mono",
-                              isExhausted
-                                ? "text-rose-400"
-                                : isOverspent
-                                  ? selectedSnapshot.provider === "claude"
-                                    ? "text-orange-400"
-                                    : "text-amber-400"
-                                  : "text-zinc-100",
-                            )}
-                          >
-                            {remPercent.toFixed(0)}% {t("pacing.left")}
-                          </span>
-                        </div>
-                        {win.resetAt && (
-                          <span className="text-xs text-zinc-400 font-medium font-mono">
-                            {t("pacing.resets_in")}{" "}
-                            {remainingMs != null
-                              ? formatRemainingDuration(remainingMs)
-                              : formatResetDate(win.resetAt)}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* True Paced Bar: Colored fill = Remaining Quota; Pace vertical line = Target Remaining Pace */}
-                      <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-zinc-800/90 overflow-hidden relative">
-                        {/* 1. Colored progress bar: Represents REMAINING QUOTA */}
-                        <div
-                          className={cn(
-                            "h-full rounded-full transition-all duration-300",
-                            barColor,
-                          )}
-                          style={{ width: `${remPercent}%` }}
-                        />
-                        {/* 2. Ideal Pace Bar: Represents where your remaining quota SHOULD be based on elapsed time */}
-                        {idealRemPercent !== null && (
-                          <div
-                            className="absolute top-0 bottom-0 w-0.5 bg-slate-900 dark:bg-white shadow-[0_0_3px_rgba(0,0,0,0.5)] dark:shadow-[0_0_6px_rgba(255,255,255,0.95)] z-10"
-                            style={{ left: `${idealRemPercent}%` }}
-                            title={`Target remaining pace at this point in cycle: ${idealRemPercent.toFixed(1)}%`}
-                          />
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-0.5">
-                        <span>
-                          {paceDelta !== null ? (
-                            isConserving ? (
-                              <span className="text-emerald-400 font-medium">
-                                {t("pacing.on_pace")} · +{paceDelta.toFixed(0)}%{" "}
-                                {t("pacing.in_reserve")}
-                              </span>
-                            ) : isOverspent ? (
-                              <span
-                                className={cn(
-                                  "font-medium",
-                                  selectedSnapshot.provider === "claude"
-                                    ? "text-orange-400"
-                                    : "text-amber-400",
-                                )}
-                              >
-                                {t("pacing.overspent")} · {Math.abs(paceDelta).toFixed(0)}%{" "}
-                                {t("pacing.behind_target")}
-                              </span>
-                            ) : (
-                              <span className="text-cyan-400 font-medium">
-                                {t("pacing.on_pace")}
-                              </span>
-                            )
-                          ) : remPercent > 50 ? (
-                            `${(remPercent - 50).toFixed(0)}% ${t("pacing.in_reserve")}`
-                          ) : (
-                            `${remPercent.toFixed(0)}% ${t("pacing.left")}`
-                          )}
+                      <div className="flex items-center justify-between tabular-nums">
+                        <span className="text-xs font-semibold text-[var(--app-text)]">
+                          {formatWindowLabel(win.windowId, win.scopeLabel)}
                         </span>
-                        <span className="text-zinc-500 font-mono">
-                          {t("pacing.used")}:{" "}
-                          {win.usedPercent != null ? win.usedPercent.toFixed(0) : "0"}%
+                        <span className="text-xs font-bold text-[var(--app-text)]">
+                          {formatFractionPercent(rem / 100)}% {t("pacing.left")}
+                        </span>
+                      </div>
+                      <PacedProgress
+                        remainingPercent={rem}
+                        idealRemainingPercent={idealRem}
+                        quality={wPace?.quality ?? legacyPace?.quality ?? "inferred"}
+                        freshness={wPace?.freshness ?? "fresh"}
+                        notStarted={wPace?.status === "idle"}
+                        fillColor={brandColor}
+                        heightClass="h-1.5"
+                        showLegend={false}
+                        lang={lang}
+                      />
+                      <div className="flex items-center justify-between text-[11px] text-[var(--app-text-tertiary)] tabular-nums">
+                        <span>
+                          {wPace
+                            ? `${formatPaceStatusLabel(wPace.status, lang)}${
+                                wPace.delta !== null
+                                  ? ` · ${formatPaceDeltaLabel(wPace.delta, lang)}`
+                                  : ""
+                              }`
+                            : isZh
+                              ? "节奏未知"
+                              : "Pace unknown"}
+                        </span>
+                        <span>
+                          {win.resetAt
+                            ? `⟳ ${
+                                resetMs != null
+                                  ? formatRemainingDuration(resetMs)
+                                  : formatResetDate(win.resetAt)
+                              }`
+                            : ""}
                         </span>
                       </div>
                     </div>
                   );
                 })}
               </div>
-            ) : null}
+            )}
 
-            {/* 3. Limit Reset Credits Banner (CodexBar style) */}
-            {selectedSnapshot.resetCredits ? (
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-900/50 border border-zinc-800/80 text-xs">
+            {selectedSnapshot.credits?.hasCredits && (
+              <div className="flex items-center justify-between rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-xs">
                 <div className="flex items-center space-x-2">
-                  <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                  <span className="font-medium text-zinc-200">Limit Reset Credits</span>
+                  <Coins className="h-3.5 w-3.5 text-[var(--ok)]" />
+                  <span>Credits</span>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <span className="font-semibold text-zinc-100">
-                    {selectedSnapshot.resetCredits.availableCount} available
-                  </span>
-                  {selectedSnapshot.resetCredits.resetsAt && (
-                    <span className="text-zinc-500 font-mono text-[11px]">
-                      ⏱{" "}
-                      {formatRemainingDuration(
-                        new Date(selectedSnapshot.resetCredits.resetsAt).getTime() - Date.now(),
-                      )}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : null}
-
-            {/* 3b. Credits Remaining Banner */}
-            {selectedSnapshot.credits?.hasCredits ? (
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-900/50 border border-zinc-800/80 text-xs">
-                <div className="flex items-center space-x-2">
-                  <Coins className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="font-medium text-zinc-200">Credits Remaining</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <span className="font-semibold text-emerald-400 font-mono">
-                    {selectedSnapshot.credits.unlimited
-                      ? "Unlimited"
-                      : `${selectedSnapshot.credits.balance.toLocaleString()} credits`}
-                  </span>
-                </div>
-              </div>
-            ) : null}
-
-            {/* 4. 6-Box Mini KPI Grid with Peak Daily Bar Chart (CodexBar replica!) */}
-            <div className="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800/80 space-y-3">
-              <div className="grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs">
-                <div>
-                  <div className="text-[11px] text-zinc-400">Primary Quota</div>
-                  <div className="text-sm font-bold text-zinc-100 font-mono">
-                    {selectedSnapshot.windows[0]?.remainingPercent != null
-                      ? `${selectedSnapshot.windows[0].remainingPercent.toFixed(0)}% left`
-                      : selectedSnapshot.credits?.hasCredits
-                        ? `${selectedSnapshot.credits.balance.toLocaleString()} cr`
-                        : "—"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-400">Primary Reset</div>
-                  <div className="text-sm font-bold text-zinc-100 font-mono">
-                    {selectedSnapshot.windows[0]?.resetAt
-                      ? formatRemainingDuration(
-                          new Date(selectedSnapshot.windows[0].resetAt).getTime() - Date.now(),
-                        )
-                      : "Rolling"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-400">Secondary Quota</div>
-                  <div className="text-sm font-bold text-zinc-100 font-mono">
-                    {selectedSnapshot.windows[1]?.remainingPercent != null
-                      ? `${selectedSnapshot.windows[1].remainingPercent.toFixed(0)}% left`
-                      : selectedSnapshot.resetCredits
-                        ? `${selectedSnapshot.resetCredits.availableCount} reset cr`
-                        : "—"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-400">Secondary Reset</div>
-                  <div className="text-sm font-bold text-zinc-100 font-mono">
-                    {selectedSnapshot.windows[1]?.resetAt
-                      ? formatRemainingDuration(
-                          new Date(selectedSnapshot.windows[1].resetAt).getTime() - Date.now(),
-                        )
-                      : selectedSnapshot.resetCredits?.resetsAt
-                        ? formatRemainingDuration(
-                            new Date(selectedSnapshot.resetCredits.resetsAt).getTime() - Date.now(),
-                          )
-                        : "—"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-400">Account Tier</div>
-                  <div className="text-sm font-bold text-zinc-100 font-mono">
-                    {selectedSnapshot.planType
-                      ? selectedSnapshot.planType.toUpperCase()
-                      : meta.defaultPlan || "Subscription"}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-zinc-400">Balance / Usage</div>
-                  <div className="text-sm font-bold text-zinc-100 font-mono">
-                    {selectedSnapshot.balance?.balances[0]?.totalBalance != null
-                      ? formatCurrencyAmount(
-                          selectedSnapshot.balance.balances[0].totalBalance,
-                          selectedSnapshot.balance.balances[0].currency,
-                        )
-                      : selectedSnapshot.windows[0]?.usedPercent != null
-                        ? `${selectedSnapshot.windows[0].usedPercent.toFixed(0)}% used`
-                        : "—"}
-                  </div>
-                </div>
-              </div>
-
-              {/* Mini 7-Day Spend Bar Chart (matching CodexBar cyan bars with peak tag!) */}
-              <div className="pt-2 border-t border-zinc-800/60">
-                <div className="flex items-end justify-between h-14 px-1 gap-2 pt-2">
-                  {barChartData.map((bar, i) => (
-                    <div
-                      key={bar.day}
-                      className="flex-1 flex flex-col items-center justify-end h-full group relative"
-                    >
-                      {bar.peak && (
-                        <span className="absolute -top-3 text-[10px] font-bold text-cyan-300 font-mono">
-                          {bar.label}
-                        </span>
-                      )}
-                      <div
-                        className={cn(
-                          "w-full rounded-t transition-all duration-200",
-                          bar.peak ? "bg-cyan-400" : "bg-cyan-600/60 group-hover:bg-cyan-500",
-                        )}
-                        style={{ height: `${bar.height}%` }}
-                      />
-                      <span className="text-[9px] text-zinc-500 mt-1">{bar.day}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 5. Recent Windows & Model Subtotal */}
-            <div className="p-3 rounded-xl bg-zinc-900/50 border border-zinc-800/80 space-y-1.5 text-xs">
-              <div className="flex items-center justify-between font-semibold text-zinc-200">
-                <span>Recent windows</span>
-                <span className="font-mono text-[11px]">≥ $86.10 · ≥ 1.1B</span>
-              </div>
-              <div className="text-[11px] text-zinc-400">
-                Partial estimate · Recorded token subtotal
-              </div>
-              <div className="text-[10.5px] text-zinc-500 font-mono">
-                Top model: gpt-4o / sonnet-3-7 / gpt-6.1-sol
-              </div>
-              <div className="text-[10px] text-zinc-500 italic pt-1 border-t border-zinc-800/50">
-                Estimated from token usage · not a subscription bill
-              </div>
-            </div>
-
-            {/* 6. Credits & Extra Usage Section */}
-            {hasBalance && selectedSnapshot.balance ? (
-              <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 space-y-2 text-xs">
-                <div className="flex items-center justify-between font-semibold text-zinc-200">
-                  <span>Credits / Extra Usage</span>
-                  <span className="font-mono text-emerald-400">
-                    {formatCurrencyAmount(
-                      selectedSnapshot.balance.balances[0].totalBalance,
-                      selectedSnapshot.balance.balances[0].currency,
-                    )}
-                  </span>
-                </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden">
-                  <div className="h-full bg-cyan-400 rounded-full" style={{ width: "65%" }} />
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                  <span>
-                    Balance: {selectedSnapshot.balance.balances[0].totalBalance.toFixed(2)}
-                  </span>
-                  <span>100K tokens pool</span>
-                </div>
-              </div>
-            ) : null}
-
-            {/* 7. Action Links Menu (CodexBar style with right chevrons) */}
-            <div className="space-y-1 pt-1 text-xs">
-              <div
-                onClick={() => openExternal(meta.consoleUrl || "https://platform.openai.com/usage")}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-800/60 text-zinc-300 hover:text-white cursor-pointer transition-colors border border-zinc-800/40"
-              >
-                <span>Usage Dashboard</span>
-                <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-              </div>
-              <div
-                onClick={() => openExternal(meta.docUrl || "https://status.openai.com")}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-800/60 text-zinc-300 hover:text-white cursor-pointer transition-colors border border-zinc-800/40"
-              >
-                <span>Status Page</span>
-                <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* VIEW B: Overview Grid / Filtered Providers List */}
-        {(activeTab === "overview" || searchQuery) && (
-          <div className="space-y-2 pt-1">
-            {/* Frontmost Application Intelligence (CodexBar style) */}
-            {frontmostInfo?.mappedProvider && (
-              <div
-                onClick={() => {
-                  setActiveTab(frontmostInfo.mappedProvider!);
-                  setSearchQuery("");
-                }}
-                className="flex items-center justify-between p-2.5 rounded-xl bg-blue-500/10 hover:bg-blue-500/15 border border-blue-500/25 cursor-pointer transition-all duration-150 group"
-              >
-                <div className="flex items-center space-x-2.5 min-w-0">
-                  <span className="relative flex h-2 w-2 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500" />
-                  </span>
-                  <div className="text-xs truncate">
-                    <span className="text-slate-600 dark:text-zinc-400 font-medium">
-                      {t("header.foreground")}:{" "}
-                    </span>
-                    <strong className="text-slate-900 dark:text-white font-semibold">
-                      {frontmostInfo.appName}
-                    </strong>
-                    <span className="text-slate-500 dark:text-zinc-400 text-[11px] ml-1.5 font-normal">
-                      &rarr; {t("header.mapped_to")}{" "}
-                      {getProviderMeta(frontmostInfo.mappedProvider).name}
-                    </span>
-                  </div>
-                </div>
-                <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold flex items-center group-hover:translate-x-0.5 transition-transform shrink-0">
-                  <span>Focus</span>
-                  <ArrowRight className="w-3 h-3 ml-0.5" />
+                <span className="font-mono font-semibold text-[var(--ok)]">
+                  {selectedSnapshot.credits.unlimited
+                    ? "Unlimited"
+                    : `${selectedSnapshot.credits.balance.toLocaleString()} credits`}
                 </span>
               </div>
             )}
 
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-zinc-400 px-0.5">
-              <span>ACTIVE SERVICES ({filteredSnapshots.length})</span>
-              <span className="text-[10px] text-slate-400 dark:text-zinc-500 font-normal">
-                Click to focus
+            {selectedSnapshot.resetCredits && (
+              <div className="flex items-center justify-between rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-xs">
+                <div className="flex items-center space-x-2">
+                  <Clock className="h-3.5 w-3.5 text-[var(--app-text-muted)]" />
+                  <span>Reset Credits</span>
+                </div>
+                <span className="font-mono font-semibold">
+                  {selectedSnapshot.resetCredits.availableCount}
+                </span>
+              </div>
+            )}
+
+            {hasBalance && selectedSnapshot.balance && (
+              <div className="space-y-1.5 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-3 text-xs">
+                <div className="flex items-center justify-between font-semibold">
+                  <span>{isZh ? "账户余额" : "Balance"}</span>
+                  <span className="font-mono text-[var(--ok)]">
+                    {formatCurrencyAmount(
+                      selectedSnapshot.balance.balances[0]?.totalBalance,
+                      selectedSnapshot.balance.balances[0]?.currency,
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-3">
+              <div className="mb-2 text-[11px] font-semibold text-[var(--app-text-tertiary)]">
+                {isZh ? "近 7 天峰值用量" : "7-Day Peak Usage"}
+              </div>
+              <div className="flex h-12 items-end justify-between gap-2 px-1">
+                {barChartData.map((bar) => (
+                  <div
+                    key={bar.day}
+                    className="flex h-full flex-1 flex-col items-center justify-end"
+                  >
+                    <div
+                      className={cn(
+                        "w-full rounded-t",
+                        bar.peak ? "bg-[var(--app-accent)]" : "bg-[var(--app-track)]",
+                      )}
+                      style={{ height: `${bar.height}%` }}
+                    />
+                    <span className="mt-1 text-[9px] text-[var(--app-text-tertiary)]">
+                      {bar.day}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1 text-xs">
+              <button
+                type="button"
+                onClick={() => openExternal(meta.consoleUrl || "https://platform.openai.com/usage")}
+                className="flex w-full items-center justify-between rounded-[10px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] cursor-pointer"
+              >
+                <span>Usage Dashboard</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => openExternal(meta.docUrl || "https://status.openai.com")}
+                className="flex w-full items-center justify-between rounded-[10px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] cursor-pointer"
+              >
+                <span>Status Page</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {(activeTab === "overview" || searchQuery) && (
+          <div className="space-y-2.5">
+            {!searchQuery && (
+              <AggregateBar
+                aggregate={aggregate}
+                now={now}
+                horizon={horizon}
+                weightMode={weightMode}
+                onHorizonChange={setHorizon}
+                onWeightModeChange={setWeightMode}
+                onSelectProvider={(id) => setActiveTab(id)}
+                compact
+              />
+            )}
+
+            {frontmostInfo?.mappedProvider && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab(frontmostInfo.mappedProvider!);
+                  setSearchQuery("");
+                }}
+                className="flex w-full items-center justify-between rounded-[12px] border border-[var(--app-border-strong)] bg-[var(--app-accent-soft)] p-2.5 text-left text-xs cursor-pointer"
+              >
+                <div className="min-w-0 truncate">
+                  <span className="text-[var(--app-text-muted)]">{t("header.foreground")}: </span>
+                  <strong className="font-semibold text-[var(--app-text)]">
+                    {frontmostInfo.appName}
+                  </strong>
+                  <span className="ml-1 text-[11px] text-[var(--app-text-muted)]">
+                    → {getProviderMeta(frontmostInfo.mappedProvider).shortName}
+                  </span>
+                </div>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--app-accent)]" />
+              </button>
+            )}
+
+            <div className="flex items-center justify-between px-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--app-text-tertiary)]">
+              <span>
+                {isZh
+                  ? `订阅与钱包 (${filteredSnapshots.length})`
+                  : `SUBSCRIPTIONS (${filteredSnapshots.length})`}
               </span>
             </div>
 
             {filteredSnapshots.length === 0 ? (
-              <div className="p-6 text-center text-xs text-zinc-500 rounded-xl bg-zinc-900/30 border border-zinc-800/50">
-                No providers match "{searchQuery}"
+              <div className="rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-5 text-center text-xs text-[var(--app-text-tertiary)]">
+                {searchQuery
+                  ? `No providers match "${searchQuery}"`
+                  : isZh
+                    ? "没有可读取的订阅，请打开控制台连接。"
+                    : "No active providers connected."}
               </div>
             ) : (
               <div className="space-y-1.5">
-                {filteredSnapshots.map((snap) => {
+                {filteredSnapshots.map((snap, idx) => {
                   const pMeta = getProviderMeta(snap.provider);
+                  const brandColor = getProviderBrandColor(snap.provider, resolvedTheme, idx);
                   const pWindows = sortWindowsForDisplay(snap.windows);
+                  const mainWin = pWindows[0];
+                  const wPace = mainWin
+                    ? windowPace(mainWin, now, { fetchedAt: snap.fetchedAt })
+                    : null;
+                  const legacyPace =
+                    mainWin && wPace?.idealRemainingPercent == null
+                      ? resolveIdealPace(mainWin, snap.provider, now)
+                      : null;
+                  const idealRem =
+                    wPace?.idealRemainingPercent ?? legacyPace?.idealRemainingPercent ?? null;
+                  const rem = wPace ? wPace.remaining * 100 : (mainWin?.remainingPercent ?? 0);
                   const isExhausted =
-                    snap.windows.some((w) => (w.remainingPercent ?? 100) <= 0) ||
+                    (mainWin?.remainingPercent != null && mainWin.remainingPercent <= 0) ||
                     snap.errorCode === "QUOTA_EXHAUSTED";
-
-                  let displayRight = "";
-                  let rightColor = "text-zinc-300";
-
-                  if (isExhausted) {
-                    displayRight = "Exhausted";
-                    rightColor = "text-rose-400";
-                  } else if (pWindows.length > 0 && pWindows[0]?.remainingPercent != null) {
-                    const pPace = resolveIdealPace(pWindows[0], snap.provider, new Date());
-                    const pRem = pWindows[0].remainingPercent;
-                    const pOverspent = pPace && pRem < pPace.idealRemainingPercent - 4;
-                    displayRight = `${pRem.toFixed(0)}% ${t("pacing.left")}`;
-                    rightColor = pOverspent
-                      ? snap.provider === "claude"
-                        ? "text-orange-400"
-                        : "text-amber-400"
-                      : pRem < 20
-                        ? "text-amber-400"
-                        : "text-zinc-100";
-                  } else if (snap.balance && snap.balance.balances.length > 0) {
-                    const b = snap.balance.balances[0];
-                    if (b.usage != null && b.totalBalance === 0) {
-                      displayRight = `$${b.usage.toFixed(2)}`;
-                      rightColor = "text-emerald-400";
-                    } else {
-                      displayRight = formatCurrencyAmount(b.totalBalance, b.currency);
-                      rightColor = b.totalBalance <= 0 ? "text-rose-400" : "text-emerald-400";
-                    }
-                  } else {
-                    displayRight = "Active";
-                    rightColor = "text-zinc-400";
-                  }
 
                   return (
                     <div
@@ -1091,71 +817,65 @@ export function MenuBarPopoverView({
                         setActiveTab(snap.provider);
                         setSearchQuery("");
                       }}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900/60 hover:bg-slate-100/90 dark:hover:bg-zinc-800/70 border border-slate-200 dark:border-zinc-800/80 cursor-pointer transition-colors shadow-2xs dark:shadow-none"
+                      className="flex cursor-pointer items-center justify-between rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 transition-colors hover:border-[var(--app-border-strong)] hover:bg-[var(--app-raised)]"
                     >
-                      <div className="flex items-center space-x-2.5 min-w-0 pr-2">
-                        <ProviderIcon provider={snap.provider} size={18} />
+                      <div className="flex min-w-0 items-center space-x-2.5 pr-2">
+                        <ProviderIcon provider={snap.provider} size={17} />
                         <div className="min-w-0">
-                          <div className="font-semibold text-xs text-slate-800 dark:text-zinc-200 truncate">
-                            {pMeta.name}
+                          <div className="truncate text-xs font-semibold text-[var(--app-text)]">
+                            {pMeta.shortName}
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">
+                          <div className="truncate text-[10px] text-[var(--app-text-tertiary)]">
                             {snap.planType || pMeta.defaultPlan}
+                            {mainWin?.resetAt
+                              ? ` · ⟳ ${formatRemainingDuration(Date.parse(mainWin.resetAt) - now.getTime())}`
+                              : ""}
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center space-x-2 shrink-0">
-                        {pWindows.length > 0 &&
-                          !isExhausted &&
-                          (() => {
-                            const pWin = pWindows[0];
-                            const pPace = pWin
-                              ? resolveIdealPace(pWin, snap.provider, new Date())
-                              : null;
-                            const pRem = Math.min(100, Math.max(0, pWin?.remainingPercent ?? 0));
-                            const pIdealRem = pPace
-                              ? Math.min(100, Math.max(0, pPace.idealRemainingPercent))
-                              : null;
-                            const pDelta = pIdealRem !== null ? pRem - pIdealRem : null;
-                            const pOverspent = pDelta !== null && pDelta < -4;
-
-                            const pBarColor = pOverspent
-                              ? snap.provider === "claude"
-                                ? "bg-[#da7756]"
-                                : "bg-amber-400"
-                              : snap.provider === "claude"
-                                ? "bg-[#da7756]"
-                                : snap.provider === "codex"
-                                  ? "bg-[#5c82ff]"
-                                  : snap.provider === "antigravity" ||
-                                      snap.provider === "opencodego"
-                                    ? "bg-emerald-400"
-                                    : "bg-cyan-400";
-
-                            return (
-                              <div className="w-14 h-1.5 rounded-full bg-slate-200 dark:bg-zinc-800 overflow-hidden relative">
-                                <div
-                                  className={cn(
-                                    "h-full rounded-full transition-all duration-300",
-                                    pBarColor,
-                                  )}
-                                  style={{ width: `${pRem}%` }}
-                                />
-                                {/* White Ideal Pace Marker: time remaining position */}
-                                {pIdealRem !== null && (
-                                  <div
-                                    className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_4px_rgba(255,255,255,0.95)] z-10"
-                                    style={{ left: `${pIdealRem}%` }}
-                                  />
-                                )}
-                              </div>
-                            );
-                          })()}
-                        <span className={cn("font-mono text-xs font-bold", rightColor)}>
-                          {displayRight}
-                        </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-zinc-600" />
+                      <div className="flex shrink-0 items-center space-x-2.5">
+                        {pWindows.length > 0 && mainWin ? (
+                          <>
+                            <div className="w-16">
+                              <PacedProgress
+                                remainingPercent={rem}
+                                idealRemainingPercent={idealRem}
+                                quality={wPace?.quality ?? legacyPace?.quality ?? "inferred"}
+                                freshness={wPace?.freshness ?? "fresh"}
+                                notStarted={wPace?.status === "idle"}
+                                fillColor={brandColor}
+                                heightClass="h-1.5"
+                                showLegend={false}
+                                lang={lang}
+                              />
+                            </div>
+                            <span
+                              className={cn(
+                                "w-10 text-right font-mono text-xs font-bold tabular-nums",
+                                isExhausted || wPace?.status === "too_fast"
+                                  ? "text-[var(--danger)]"
+                                  : wPace?.status === "fast"
+                                    ? "text-[var(--warn)]"
+                                    : "text-[var(--app-text)]",
+                              )}
+                            >
+                              {formatFractionPercent(rem / 100)}%
+                            </span>
+                          </>
+                        ) : isBalanceFirst(snap) && snap.balance?.balances[0] ? (
+                          <span className="font-mono text-xs font-bold text-[var(--ok)] tabular-nums">
+                            {formatCurrencyAmount(
+                              snap.balance.balances[0].totalBalance,
+                              snap.balance.balances[0].currency,
+                            )}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-[var(--app-text-tertiary)]">
+                            {snap.status}
+                          </span>
+                        )}
+                        <ChevronRight className="h-3.5 w-3.5 text-[var(--app-text-tertiary)]" />
                       </div>
                     </div>
                   );
@@ -1166,17 +886,16 @@ export function MenuBarPopoverView({
         )}
       </div>
 
-      {/* 5. Bottom Action Footer (CodexBar style with Mac Shortcuts!) */}
-      <div className="p-3 border-t border-slate-200 dark:border-zinc-800/80 bg-slate-50/90 dark:bg-zinc-900/60 space-y-2 shrink-0 text-xs">
-        {/* Menu Bar Display Mode Switcher */}
-        <div className="flex items-center justify-between pt-0.5 px-0.5">
-          <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 font-medium">
+      {/* 5. Footer */}
+      <div className="shrink-0 space-y-2 border-t border-[var(--app-border)] bg-[var(--app-sidebar)] p-3 text-xs">
+        <div className="flex items-center justify-between px-0.5">
+          <span className="text-[10.5px] font-medium text-[var(--app-text-tertiary)]">
             {t("tray.display_mode")}:
           </span>
-          <div className="flex items-center space-x-0.5 bg-slate-200/80 dark:bg-zinc-800/80 p-0.5 rounded-lg text-[10px]">
+          <div className="flex items-center space-x-0.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-track)] p-0.5 text-[10px]">
             {[
               { id: "icon_only", label: t("tray.icon_only") },
-              { id: "frontmost_app", label: t("tray.active_app") },
+              { id: "aggregate", label: isZh ? "综合 %" : "Agg %" },
               { id: "lowest_quota", label: t("tray.lowest_quota") },
               { id: "primary_percent", label: t("tray.primary_percent") },
             ].map((m) => (
@@ -1185,10 +904,10 @@ export function MenuBarPopoverView({
                 type="button"
                 onClick={() => handleSetTrayMode(m.id as MenuBarDisplayMode)}
                 className={cn(
-                  "px-2 py-0.5 rounded-md font-medium transition-all duration-150 cursor-pointer",
+                  "rounded-md px-2 py-0.5 font-medium transition-colors cursor-pointer",
                   trayMode === m.id
-                    ? "bg-white dark:bg-zinc-700 text-slate-900 dark:text-zinc-100 shadow-xs font-semibold"
-                    : "text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200",
+                    ? "bg-[var(--app-surface)] text-[var(--app-text)] shadow-[0_0_0_1px_var(--app-border-strong)]"
+                    : "text-[var(--app-text-muted)] hover:text-[var(--app-text)]",
                 )}
               >
                 {m.label}
@@ -1197,20 +916,16 @@ export function MenuBarPopoverView({
           </div>
         </div>
 
-        {/* Update Available notification banner */}
         {updateCheck.result?.available && (
-          <div className="p-2 rounded-xl bg-gradient-to-r from-blue-600/20 to-indigo-600/10 border border-blue-500/40 flex items-center justify-between text-xs animate-in fade-in slide-in-from-top-1 duration-200">
-            <div className="flex items-center space-x-1.5 text-blue-500 dark:text-blue-400 font-semibold text-[11px]">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                v{updateCheck.result.targetVersion} {t("update.available")}
-              </span>
-            </div>
+          <div className="flex items-center justify-between rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-accent-soft)] p-2 text-xs">
+            <span className="text-[11px] font-semibold text-[var(--app-accent)]">
+              v{updateCheck.result.targetVersion} {t("update.available")}
+            </span>
             <button
               type="button"
               onClick={handleInstallUpdate}
               disabled={updateCheck.installing}
-              className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white font-medium text-[10px] shadow-xs cursor-pointer disabled:opacity-50"
+              className="rounded bg-[var(--app-accent)] px-2 py-0.5 text-[10px] font-medium text-white cursor-pointer disabled:opacity-50"
             >
               {updateCheck.installing ? t("update.installing") : t("update.install")}
             </button>
@@ -1219,66 +934,58 @@ export function MenuBarPopoverView({
 
         <div className="grid grid-cols-2 gap-2">
           <button
+            type="button"
             onClick={() => onRefresh?.()}
-            className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-white dark:bg-zinc-800/70 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-medium transition-colors border border-slate-200 dark:border-zinc-700/50 shadow-xs cursor-pointer"
+            className="flex items-center justify-between rounded-lg border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-3 py-1.5 font-medium text-[var(--app-text)] hover:bg-[var(--app-raised)] cursor-pointer"
           >
             <div className="flex items-center space-x-1.5">
-              <RefreshCw
-                className={cn(
-                  "w-3 h-3 text-slate-500 dark:text-zinc-400",
-                  isRefreshing && "animate-spin",
-                )}
-              />
+              <RefreshCw className={cn("h-3 w-3", isRefreshing && "animate-spin")} />
               <span>{t("nav.refresh")}</span>
             </div>
-            <span className="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">⌘ R</span>
+            <span className="font-mono text-[10px] text-[var(--app-text-tertiary)]">⌘ R</span>
           </button>
 
           <button
+            type="button"
             onClick={handleOpenDashboard}
-            className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-white dark:bg-zinc-800/70 hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-medium transition-colors border border-slate-200 dark:border-zinc-700/50 shadow-xs cursor-pointer"
+            className="flex items-center justify-between rounded-lg border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-3 py-1.5 font-medium text-[var(--app-text)] hover:bg-[var(--app-raised)] cursor-pointer"
           >
             <div className="flex items-center space-x-1.5">
-              <Settings className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
+              <Settings className="h-3 w-3" />
               <span>{t("nav.settings")}...</span>
             </div>
-            <span className="text-[10px] text-slate-400 dark:text-zinc-500 font-mono">⌘ ,</span>
+            <span className="font-mono text-[10px] text-[var(--app-text-tertiary)]">⌘ ,</span>
           </button>
         </div>
 
-        <div className="flex items-center justify-between pt-1 px-1 text-[11px] text-slate-500 dark:text-zinc-500">
+        <div className="flex items-center justify-between px-1 pt-0.5 text-[11px] text-[var(--app-text-tertiary)]">
           <div className="flex items-center space-x-1.5">
             <span
-              className="hover:text-slate-800 dark:hover:text-zinc-300 cursor-pointer"
+              className="cursor-pointer hover:text-[var(--app-text)]"
               onClick={handleOpenDashboard}
             >
-              About Kuota (v0.1.1)
+              Kuota v{CURRENT_APP_VERSION}
             </span>
             <span>·</span>
             <button
               type="button"
               disabled={updateCheck.checking || updateCheck.installing}
               onClick={handleCheckUpdates}
-              className="hover:text-blue-500 dark:hover:text-blue-400 transition-colors flex items-center space-x-1 cursor-pointer disabled:opacity-50"
-              title="Manual check for Kuota updates"
+              className="flex items-center space-x-1 hover:text-[var(--app-text)] cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw
-                className={cn("w-2.5 h-2.5", updateCheck.checking && "animate-spin text-blue-500")}
-              />
-              <span className="text-[10px] font-medium">
+              <span className="text-[10px]">
                 {updateCheck.checking
                   ? t("update.checking")
                   : updateCheck.result?.available
                     ? `v${updateCheck.result.targetVersion}!`
-                    : updateCheck.result && !updateCheck.result.error
-                      ? `✓ ${t("update.up_to_date")}`
-                      : t("update.check")}
+                    : t("update.check")}
               </span>
             </button>
           </div>
           <button
+            type="button"
             onClick={handleQuit}
-            className="flex items-center space-x-1 hover:text-rose-500 transition-colors font-mono cursor-pointer"
+            className="flex items-center space-x-1 font-mono hover:text-[var(--danger)] cursor-pointer"
           >
             <span>{t("nav.quit")}</span>
             <span>⌘ Q</span>

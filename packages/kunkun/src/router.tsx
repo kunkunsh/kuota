@@ -67,6 +67,7 @@ export interface KuotaRouterContext {
   historyEvents: readonly QuotaHistoryEventV1[];
   forecasts: readonly QuotaForecastV1[];
   series: Readonly<Record<string, readonly number[]>>;
+  statusError?: string | null;
   now: Date;
   isRefreshing: boolean;
   onRefresh?: () => void | Promise<void>;
@@ -114,11 +115,7 @@ function DashboardLayout() {
   const ctx = useKuotaRouterContext();
   const routerState = useRouterState();
   const currentPath = routerState.location.pathname;
-  const { resolvedTheme } = useTheme();
   const { t } = useI18n();
-
-  const isDesktop =
-    typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
 
   const handleStartDragging = React.useCallback(async (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -165,19 +162,19 @@ function DashboardLayout() {
   }, [currentPath, t, navItems]);
 
   return (
-    <div className="flex h-screen w-full bg-slate-50 dark:bg-[#09090b] text-slate-900 dark:text-zinc-100 font-sans antialiased overflow-hidden transition-colors duration-200">
+    <div className="flex h-screen w-full bg-[var(--app-bg)] text-[var(--app-text)] font-sans antialiased overflow-hidden transition-colors duration-200">
       {/* Sidebar Navigation */}
-      <aside className="w-56 flex-shrink-0 border-r border-slate-200 dark:border-zinc-800 bg-slate-100/90 dark:bg-[#111113] flex flex-col justify-between select-none">
+      <aside className="w-52 flex-shrink-0 border-r border-[var(--app-border)] bg-[var(--app-sidebar)] flex flex-col justify-between select-none">
         <div className="flex flex-col">
           {/* Top Window Drag Header */}
           <div
             data-tauri-drag-region
             onMouseDown={handleStartDragging}
             onDoubleClick={handleToggleMaximize}
-            className="h-11 border-b border-slate-200 dark:border-zinc-800/80 select-none cursor-default"
+            className="h-11 border-b border-[var(--app-border)] select-none cursor-default"
           />
 
-          <nav className="flex flex-col space-y-1 p-3">
+          <nav className="flex flex-col space-y-1 p-2.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive =
@@ -188,17 +185,15 @@ function DashboardLayout() {
                   key={item.to}
                   to={item.to}
                   data-no-drag
-                  className={`flex items-center space-x-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all duration-150 ${
+                  className={`flex items-center space-x-2.5 px-2.5 py-2 rounded-[8px] text-xs font-medium transition-colors duration-150 ${
                     isActive
-                      ? "bg-white dark:bg-zinc-800/90 text-slate-900 dark:text-zinc-100 font-semibold shadow-xs border border-slate-200 dark:border-zinc-700/60"
-                      : "text-slate-600 dark:text-zinc-400 hover:bg-slate-200/60 dark:hover:bg-zinc-800/50 hover:text-slate-900 dark:hover:text-zinc-200"
+                      ? "bg-[var(--app-accent-soft)] text-[var(--app-text)] font-semibold"
+                      : "text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)]"
                   }`}
                 >
                   <Icon
                     className={`w-4 h-4 shrink-0 transition-colors ${
-                      isActive
-                        ? "text-emerald-500 dark:text-emerald-400"
-                        : "text-slate-500 dark:text-zinc-400"
+                      isActive ? "text-[var(--app-accent)]" : "text-[var(--app-text-muted)]"
                     }`}
                   />
                   <span>{t(item.labelKey, item.fallback)}</span>
@@ -208,10 +203,10 @@ function DashboardLayout() {
           </nav>
         </div>
 
-        <div className="p-3 border-t border-slate-200 dark:border-zinc-800/80 text-[10px] text-slate-500 dark:text-zinc-500 flex justify-between items-center">
+        <div className="p-3 border-t border-[var(--app-border)] text-[10px] text-[var(--app-text-tertiary)] flex justify-between items-center">
           <div className="flex items-center space-x-1.5">
             <span
-              className="w-1.5 h-1.5 rounded-full bg-emerald-500"
+              className="w-1.5 h-1.5 rounded-full bg-[var(--ok)]"
               title="All adapters healthy"
             />
             <span>v0.1.2</span>
@@ -224,25 +219,25 @@ function DashboardLayout() {
       </aside>
 
       {/* Main Content Pane with Header Chrome */}
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-slate-50 dark:bg-[#09090b] transition-colors duration-200">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--app-bg)] transition-colors duration-200">
         {/* Top Header Drag Bar */}
         <header
           data-tauri-drag-region
           onMouseDown={handleStartDragging}
           onDoubleClick={handleToggleMaximize}
-          className="h-11 shrink-0 border-b border-slate-200 dark:border-zinc-800 bg-white/80 dark:bg-[#0c0c0e] flex items-center justify-between px-4 select-none cursor-default backdrop-blur-md"
+          className="h-11 shrink-0 border-b border-[var(--app-border)] bg-[var(--app-surface)]/80 flex items-center justify-between px-4 select-none cursor-default backdrop-blur-md"
         >
           <div data-tauri-drag-region className="flex items-center space-x-2 flex-1 h-full">
             <span
               data-tauri-drag-region
-              className="text-xs font-semibold text-slate-800 dark:text-zinc-200 capitalize"
+              className="text-xs font-semibold text-[var(--app-text)] capitalize"
             >
               {currentTitle}
             </span>
-            <span data-tauri-drag-region className="text-slate-400 dark:text-zinc-600 text-xs">
+            <span data-tauri-drag-region className="text-[var(--app-text-tertiary)] text-xs">
               •
             </span>
-            <span data-tauri-drag-region className="text-[11px] text-slate-500 dark:text-zinc-400">
+            <span data-tauri-drag-region className="text-[11px] text-[var(--app-text-tertiary)]">
               Live Quota Telemetry &amp; Pacing
             </span>
           </div>
@@ -256,34 +251,32 @@ function DashboardLayout() {
                 data-no-drag
                 disabled={ctx.isRefreshing}
                 onClick={() => ctx.onRefresh?.()}
-                className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800/80 dark:hover:bg-zinc-700/80 text-slate-700 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white text-[11px] font-medium transition-colors border border-slate-300 dark:border-zinc-700/50 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
+                className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[8px] bg-transparent hover:bg-[var(--app-raised)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] text-[11px] font-medium transition-colors border border-[var(--app-border-strong)] cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
                 title="Trigger immediate live quota probe"
               >
                 {ctx.isRefreshing ? (
                   <>
                     <Loader size="xs" variant="emerald" />
-                    <span className="text-emerald-500 dark:text-emerald-400 font-medium">
-                      Probing...
-                    </span>
+                    <span className="text-[var(--ok)] font-medium">Probing...</span>
                   </>
                 ) : (
                   <>
-                    <RefreshCw className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
+                    <RefreshCw className="w-3 h-3 text-[var(--app-text-muted)]" />
                     <span>{t("nav.refresh")}</span>
                   </>
                 )}
               </button>
             )}
             <span
-              className="flex items-center space-x-1.5 text-[11px] text-slate-500 dark:text-zinc-400"
+              className="flex items-center space-x-1.5 text-[11px] text-[var(--app-text-tertiary)]"
               data-no-drag
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  ctx.isRefreshing ? "bg-amber-400 animate-ping" : "bg-emerald-500 animate-pulse"
+                  ctx.isRefreshing ? "bg-[var(--warn)] animate-ping" : "bg-[var(--ok)]"
                 }`}
               />
-              <span className="font-mono text-[10px] text-slate-600 dark:text-zinc-400">
+              <span className="font-mono text-[10px] text-[var(--app-text-tertiary)]">
                 {ctx.isRefreshing ? "sampling" : "healthy"}
               </span>
             </span>
@@ -291,16 +284,16 @@ function DashboardLayout() {
         </header>
 
         {/* Dynamic Route View */}
-        <main className="flex-1 overflow-y-auto p-6 scroll-smooth">
+        <main className="flex-1 overflow-y-auto p-5 scroll-smooth">
           {ctx.isRefreshing && ctx.snapshots.length === 0 && (
-            <div className="p-3 mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center justify-between">
+            <div className="p-3 mb-4 rounded-[12px] bg-[var(--app-accent-soft)] border border-[var(--app-border-strong)] text-[var(--app-accent)] text-xs flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
                 <Loader size="xs" variant="emerald" />
                 <span className="font-medium">
                   Connecting to local AI quota providers (Antigravity · Claude · Codex)...
                 </span>
               </div>
-              <span className="text-[10px] text-emerald-400/80 font-mono">sampling...</span>
+              <span className="text-[10px] opacity-80 font-mono">sampling...</span>
             </div>
           )}
           <Outlet />
@@ -339,11 +332,16 @@ function OverviewRouteComponent() {
       snapshots={ctx.snapshots}
       forecasts={ctx.forecasts}
       series={ctx.series}
+      agentUsage={ctx.agentUsage}
+      statusError={ctx.statusError}
       now={ctx.now}
       onSelectProvider={(id) => {
         ctx.setSelectedProvider(id);
         navigate({ to: "/detail" });
       }}
+      onViewHistory={() => navigate({ to: "/history" })}
+      onNavigateConnections={() => navigate({ to: "/connections" })}
+      onRefresh={() => ctx.onRefresh?.()}
     />
   );
 }

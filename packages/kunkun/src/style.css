@@ -12,34 +12,83 @@
 
 :root,
 html.light {
-  --app-bg: #f8fafc;
+  --app-bg: #f4f5f8;
   --app-surface: #ffffff;
-  --app-sidebar: #f1f5f9;
-  --app-border: #e2e8f0;
-  --app-text: #0f172a;
-  --app-text-muted: #64748b;
+  --app-raised: #eef0f4;
+  --app-track: #e3e6ec;
+  --app-sidebar: #eceef3;
+  --app-border: rgba(11, 13, 18, 0.08);
+  --app-border-strong: rgba(11, 13, 18, 0.16);
+  --app-text: #12141a;
+  --app-text-muted: #4a5160;
+  --app-text-tertiary: #6b7280;
+  --app-accent: #3d5afe;
+  --app-accent-soft: rgba(61, 90, 254, 0.12);
+  --ok: #1f9d48;
+  --warn: #c96d00;
+  --danger: #d92d20;
+  --q-claude: #c4623f;
+  --q-codex: #5b6be8;
+  --q-agy: #0b8a74;
+  --q-opencodego: #0f9f86;
+  --q-glm: #0e8ea6;
+  --q-mimo: #a87300;
+  --q-grok: #5b6270;
+  --q-minimax: #b84776;
+  --tick: #12141a;
+  --tick-halo: rgba(255, 255, 255, 0.85);
+  --hatch: rgba(11, 13, 18, 0.12);
   color-scheme: light;
 }
 
 html.dark {
-  --app-bg: #09090b;
-  --app-surface: #111113;
-  --app-sidebar: #111113;
-  --app-border: #27272a;
-  --app-text: #fafafa;
-  --app-text-muted: #a1a1aa;
+  --app-bg: #0b0d12;
+  --app-surface: #13161d;
+  --app-raised: #1a1e27;
+  --app-track: #242936;
+  --app-sidebar: #0e1117;
+  --app-border: rgba(255, 255, 255, 0.08);
+  --app-border-strong: rgba(255, 255, 255, 0.14);
+  --app-text: #f3f5f9;
+  --app-text-muted: #a7aebd;
+  --app-text-tertiary: #7c8494;
+  --app-accent: #6e8bff;
+  --app-accent-soft: rgba(110, 139, 255, 0.16);
+  --ok: #30d158;
+  --warn: #ff9f0a;
+  --danger: #ff453a;
+  --q-claude: #d97757;
+  --q-codex: #8e9bff;
+  --q-agy: #3ccfb4;
+  --q-opencodego: #4fd6b8;
+  --q-glm: #5cc8ff;
+  --q-mimo: #e5b454;
+  --q-grok: #c9ceda;
+  --q-minimax: #e87ba8;
+  --tick: #ffffff;
+  --tick-halo: rgba(0, 0, 0, 0.65);
+  --hatch: rgba(255, 255, 255, 0.12);
   color-scheme: dark;
 }
 
 body {
   font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto,
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
   margin: 0;
   padding: 0;
   background-color: var(--app-bg);
   color: var(--app-text);
+  -webkit-font-smoothing: antialiased;
   transition:
     background-color 0.2s ease,
     color 0.2s ease;
+}
+
+.kuota-hatch {
+  background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 6px);
+}
+
+.kuota-tick-dashed {
+  background-image: repeating-linear-gradient(to bottom, var(--tick) 0 2px, transparent 2px 4px);
 }

@@ -8,12 +8,7 @@ import type {
   QuotaSnapshot,
 } from "@kuota/core";
 import { MenuBarPopoverView } from "./components/views/menu-bar-popover-view.js";
-import {
-  createKuotaRouter,
-  KuotaRouterProvider,
-  type KuotaRouterContext,
-  type DashboardRoutePath,
-} from "./router.js";
+import { createKuotaRouter, KuotaRouterProvider, type KuotaRouterContext } from "./router.js";
 
 export type DashboardRoute =
   | "overview"
@@ -37,6 +32,7 @@ export interface KuotaDashboardProps {
   events?: readonly QuotaHistoryEventV1[];
   forecasts?: readonly QuotaForecastV1[];
   series?: Readonly<Record<string, readonly number[]>>;
+  statusError?: string | null;
   now?: Date;
   onRefresh?: () => void | Promise<void>;
   isRefreshing?: boolean;
@@ -55,18 +51,27 @@ const DEFAULT_SNAPSHOTS: QuotaSnapshot[] = [
     fetchedAt: new Date().toISOString(),
     source: "claude-oauth-usage",
     billingModel: "subscription",
+    planType: "Max 20x",
     windows: [
       {
         windowId: "weekly.all",
         usedPercent: 55,
         remainingPercent: 45,
         resetAt: new Date(Date.now() + 3.5 * 86_400_000).toISOString(),
+        windowSeconds: 604_800,
+        durationSource: "catalog",
+        cadence: "weekly",
+        scope: "all",
       },
       {
-        windowId: "primary.5h",
-        usedPercent: 78,
-        remainingPercent: 22,
-        resetAt: new Date(Date.now() + 1.2 * 3_600_000).toISOString(),
+        windowId: "session.5h",
+        usedPercent: 32,
+        remainingPercent: 68,
+        resetAt: new Date(Date.now() + 2.2 * 3_600_000).toISOString(),
+        windowSeconds: 18_000,
+        durationSource: "catalog",
+        cadence: "session",
+        scope: "all",
       },
     ],
     errorCode: null,
@@ -77,18 +82,27 @@ const DEFAULT_SNAPSHOTS: QuotaSnapshot[] = [
     fetchedAt: new Date().toISOString(),
     source: "codex-app-server",
     billingModel: "subscription",
+    planType: "Pro",
     windows: [
       {
-        windowId: "weekly.all",
-        usedPercent: 39,
-        remainingPercent: 61,
-        resetAt: new Date(Date.now() + 5.1 * 86_400_000).toISOString(),
+        windowId: "secondary",
+        usedPercent: 61,
+        remainingPercent: 39,
+        resetAt: new Date(Date.now() + 54 * 3_600_000).toISOString(),
+        windowSeconds: 604_800,
+        durationSource: "provider",
+        cadence: "weekly",
+        scope: "all",
       },
       {
-        windowId: "secondary",
-        usedPercent: 68,
-        remainingPercent: 32,
-        resetAt: new Date(Date.now() + 3.8 * 86_400_000).toISOString(),
+        windowId: "primary",
+        usedPercent: 18,
+        remainingPercent: 82,
+        resetAt: new Date(Date.now() + 4 * 3_600_000).toISOString(),
+        windowSeconds: 18_000,
+        durationSource: "provider",
+        cadence: "session",
+        scope: "all",
       },
     ],
     errorCode: null,
@@ -97,20 +111,31 @@ const DEFAULT_SNAPSHOTS: QuotaSnapshot[] = [
     provider: "antigravity",
     status: "ok",
     fetchedAt: new Date().toISOString(),
-    source: "agy-cli-probe",
+    source: "agy-cli-print",
     billingModel: "subscription",
+    planType: "Ultra",
     windows: [
       {
-        windowId: "claude-family",
-        usedPercent: 31,
-        remainingPercent: 69,
-        resetAt: new Date(Date.now() + 6.4 * 86_400_000).toISOString(),
+        windowId: "gemini.weekly",
+        usedPercent: 18,
+        remainingPercent: 82,
+        resetAt: new Date(Date.now() + 122 * 3_600_000).toISOString(),
+        windowSeconds: 604_800,
+        durationSource: "catalog",
+        cadence: "weekly",
+        scope: "family",
+        scopeLabel: "Gemini",
       },
       {
-        windowId: "gemini-family",
-        usedPercent: 50,
-        remainingPercent: 50,
-        resetAt: new Date(Date.now() + 5.1 * 86_400_000).toISOString(),
+        windowId: "claude-gpt.weekly",
+        usedPercent: 32,
+        remainingPercent: 68,
+        resetAt: new Date(Date.now() + 122 * 3_600_000).toISOString(),
+        windowSeconds: 604_800,
+        durationSource: "catalog",
+        cadence: "weekly",
+        scope: "family",
+        scopeLabel: "Claude + GPT",
       },
     ],
     errorCode: null,
@@ -125,6 +150,7 @@ function KuotaDashboardInner({
   events,
   forecasts = [],
   series = {},
+  statusError = null,
   now = new Date(),
   onRefresh,
   isRefreshing,
@@ -163,19 +189,16 @@ function KuotaDashboardInner({
     );
   }
 
-  // Convert initialRoute into TanStack Router path
   const initialPath: string = initialRoute.startsWith("/") ? initialRoute : `/${initialRoute}`;
-
-  // Stable TanStack Router instance using createHashHistory()
   const router = React.useMemo(() => createKuotaRouter(initialPath), [initialPath]);
 
-  // Reactive context passed to TanStack Router
   const routerContext: KuotaRouterContext = React.useMemo(
     () => ({
       snapshots,
       historyEvents: resolvedEvents,
       forecasts,
       series,
+      statusError,
       now,
       isRefreshing: activeRefreshing,
       onRefresh: handleRefresh,
@@ -194,6 +217,7 @@ function KuotaDashboardInner({
       resolvedEvents,
       forecasts,
       series,
+      statusError,
       now,
       activeRefreshing,
       handleRefresh,

@@ -1,8 +1,15 @@
 import * as React from "react";
+import {
+  formatFractionPercent,
+  formatPaceDeltaLabel,
+  formatPaceStatusLabel,
+  type PaceStatus,
+  type WindowFreshness,
+} from "@kuota/core";
 import { cn } from "../lib/utils.js";
 
 export interface PacedProgressProps extends React.HTMLAttributes<HTMLDivElement> {
-  /** Remaining quota percent (0–100%). Primary visual metric: colored fill represents remaining balance. */
+  /** Remaining quota percent (0–100%). Colored fill represents remaining quota. */
   remainingPercent?: number | null;
   /** Ideal remaining pace percent (0–100%). White pace tick sits at this position. */
   idealRemainingPercent?: number | null;
@@ -11,13 +18,37 @@ export interface PacedProgressProps extends React.HTMLAttributes<HTMLDivElement>
   /** Legacy: ideal used percentage. If idealRemainingPercent is omitted, idealRemaining = 100 - idealUsedPercent. */
   idealUsedPercent?: number | null;
   quality?: "exact" | "inferred";
+  freshness?: WindowFreshness;
+  notStarted?: boolean;
   label?: string;
   className?: string;
   heightClass?: string;
-  /** Custom fill color class (e.g. "bg-[#da7756]" for Claude coral, "bg-[#5c82ff]" for Codex blue, "bg-emerald-500" for Antigravity). */
+  /** Tailwind background class OR CSS color/var (e.g. "var(--q-claude)" or "bg-[#da7756]"). */
   barColor?: string;
+  /** Direct CSS color string for the fill bar (overrides barColor class). */
+  fillColor?: string;
   /** Show legend underneath the bar. Defaults to true. */
   showLegend?: boolean;
+  /** Optional language for status labels. */
+  lang?: "en" | "zh";
+}
+
+function resolvePaceStatus(
+  remaining: number | null,
+  idealRemaining: number | null,
+  notStarted?: boolean,
+): PaceStatus {
+  if (notStarted) return "idle";
+  if (remaining === null) return "unknown";
+  if (remaining <= 0.5) return "exhausted";
+  if (idealRemaining === null) return "unknown";
+  const elapsed = 1 - idealRemaining / 100;
+  if (elapsed < 0.05) return "just_reset";
+  const delta = 1 - remaining / 100 - elapsed;
+  if (delta >= 0.15) return "too_fast";
+  if (delta >= 0.05) return "fast";
+  if (delta <= -0.05) return "under";
+  return "on_pace";
 }
 
 export function PacedProgress({
@@ -26,14 +57,17 @@ export function PacedProgress({
   usedPercent,
   idealUsedPercent,
   quality = "inferred",
+  freshness = "fresh",
+  notStarted = false,
   label,
   className,
-  heightClass = "h-2.5",
+  heightClass = "h-1.5",
   barColor: customBarColor,
+  fillColor,
   showLegend = true,
+  lang = "en",
   ...props
 }: PacedProgressProps) {
-  // Resolve remaining percentage (primary)
   const remaining =
     remainingPercent !== undefined && remainingPercent !== null
       ? Math.max(0, Math.min(100, remainingPercent))
@@ -41,35 +75,43 @@ export function PacedProgress({
         ? Math.max(0, Math.min(100, 100 - usedPercent))
         : null;
 
-  // Resolve ideal remaining pace percentage (primary)
-  const idealRemaining =
-    idealRemainingPercent !== undefined && idealRemainingPercent !== null
+  const idealRemaining = notStarted
+    ? null
+    : idealRemainingPercent !== undefined && idealRemainingPercent !== null
       ? Math.max(0, Math.min(100, idealRemainingPercent))
       : idealUsedPercent !== undefined && idealUsedPercent !== null
         ? Math.max(0, Math.min(100, 100 - idealUsedPercent))
         : null;
 
-  // Pace comparison: if remaining < idealRemaining, quota is draining faster than linear pace
-  const paceDelta =
-    remaining !== null && idealRemaining !== null ? remaining - idealRemaining : null;
-  const isOverspent = paceDelta !== null && paceDelta < -5;
+  const status = resolvePaceStatus(remaining, idealRemaining, notStarted);
+  const deltaFraction =
+    remaining !== null && idealRemaining !== null
+      ? 1 - remaining / 100 - (1 - idealRemaining / 100)
+      : null;
 
-  // Determine fill color based on remaining balance and pacing if no custom brand color provided
-  const fillClass =
+  const isDead = remaining === null || freshness === "stale" || freshness === "rolled";
+  const isAging = freshness === "aging";
+  const isInferred = quality === "inferred";
+
+  const fallbackClass =
     customBarColor ??
     (remaining === null
-      ? "bg-zinc-700"
-      : remaining <= 10
-        ? "bg-red-500"
-        : isOverspent
-          ? "bg-amber-500"
-          : "bg-emerald-500");
+      ? "bg-zinc-600"
+      : status === "exhausted" || status === "too_fast"
+        ? "bg-[var(--danger)]"
+        : status === "fast"
+          ? "bg-[var(--warn)]"
+          : "bg-[var(--ok)]");
+
+  const remainingText =
+    remaining === null ? "—" : `${isAging ? "≤" : ""}${formatFractionPercent(remaining / 100)}%`;
 
   return (
     <div className={cn("flex flex-col space-y-1.5 w-full", className)} {...props}>
       <div
         className={cn(
-          "relative w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-900/90 border border-slate-300/80 dark:border-zinc-800/80 shadow-inner",
+          "relative w-full rounded-full bg-[var(--app-track)]",
+          isDead && "kuota-hatch",
           heightClass,
         )}
         role="progressbar"
@@ -83,63 +125,77 @@ export function PacedProgress({
             : "Window cadence is unproven or rolling; no linear ideal marker."
         }
       >
-        {/* Measured Remaining Balance Fill */}
-        {remaining !== null && (
-          <div
-            className={cn("h-full transition-all duration-300 rounded-full", fillClass)}
-            style={{ width: `${remaining}%` }}
-          />
-        )}
+        <div className="absolute inset-0 overflow-hidden rounded-full">
+          {!isDead && remaining !== null && (
+            <div
+              className={cn(
+                "h-full rounded-full transition-all duration-300 motion-reduce:transition-none",
+                !fillColor && fallbackClass,
+                isAging && "opacity-60 border-r-2 border-dashed border-[var(--app-text-muted)]",
+              )}
+              style={{
+                width: `${remaining}%`,
+                ...(fillColor ? { backgroundColor: fillColor } : {}),
+              }}
+            />
+          )}
+        </div>
 
-        {/* Ideal Pace Marker: Stands out on both light and dark tracks */}
-        {idealRemaining !== null && (
+        {/* White pace tick with 1px dark/light halo (E9: dashed when duration is inferred) */}
+        {idealRemaining !== null && !isDead && (
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-slate-900 dark:bg-white shadow-[0_0_3px_rgba(0,0,0,0.4)] dark:shadow-[0_0_5px_rgba(255,255,255,0.95)] z-10"
+            className={cn(
+              "absolute -top-[3px] -bottom-[3px] w-[2px] -ml-[1px] rounded-[1px] z-10 pointer-events-none",
+              isInferred
+                ? "kuota-tick-dashed shadow-[0_0_0_1px_var(--tick-halo)]"
+                : "bg-[var(--tick)] shadow-[0_0_0_1px_var(--tick-halo)]",
+            )}
             style={{ left: `${idealRemaining}%` }}
-            title={`Ideal remaining pace at this point in cycle: ${idealRemaining.toFixed(1)}% (${quality})`}
+            title={
+              isInferred
+                ? `Inferred cycle pace: ${idealRemaining.toFixed(1)}% remaining`
+                : `Ideal remaining pace: ${idealRemaining.toFixed(1)}% (${quality})`
+            }
           />
         )}
       </div>
 
-      {/* Legend & Pace Delta */}
       {showLegend && (
-        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400 pt-0.5">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--app-text-muted)] pt-0.5 tabular-nums">
           <div className="min-w-0 truncate">
             {remaining !== null ? (
-              <span className="font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
-                {remaining.toFixed(0)}% left
+              <span className="font-semibold text-[var(--app-text)] whitespace-nowrap">
+                {remainingText} {lang === "zh" ? "剩余" : "left"}
               </span>
             ) : (
-              <span className="text-slate-400 dark:text-zinc-500 whitespace-nowrap">
-                Unmeasured
+              <span className="text-[var(--app-text-tertiary)] whitespace-nowrap">
+                {lang === "zh" ? "未测量" : "Unmeasured"}
               </span>
             )}
             {idealRemaining !== null && (
-              <span className="ml-1.5 text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                · ideal{" "}
-                <span className="text-slate-900 dark:text-white font-medium">
-                  {idealRemaining.toFixed(0)}%
+              <span className="ml-1.5 text-[var(--app-text-tertiary)] whitespace-nowrap">
+                · {lang === "zh" ? "匀速应剩" : "ideal"}{" "}
+                <span className="text-[var(--app-text)] font-medium">
+                  {formatFractionPercent(idealRemaining / 100)}%
                 </span>
               </span>
             )}
           </div>
 
-          {paceDelta !== null && (
+          {status !== "unknown" && (
             <div
               className={cn(
-                "text-[10px] font-medium px-1.5 py-0.5 rounded whitespace-nowrap shrink-0",
-                paceDelta < -5
-                  ? "bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-800/40"
-                  : paceDelta > 5
-                    ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800/40"
-                    : "bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700",
+                "text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap shrink-0",
+                status === "exhausted" || status === "too_fast"
+                  ? "bg-red-500/15 text-[var(--danger)] border border-red-500/30"
+                  : status === "fast"
+                    ? "bg-amber-500/15 text-[var(--warn)] border border-amber-500/30"
+                    : "bg-[var(--app-raised)] text-[var(--app-text-muted)] border border-[var(--app-border)]",
               )}
             >
-              {paceDelta < -5
-                ? `+${Math.abs(paceDelta).toFixed(0)}% ahead`
-                : paceDelta > 5
-                  ? `-${paceDelta.toFixed(0)}% under`
-                  : "On pace"}
+              {status === "just_reset" || status === "idle" || deltaFraction === null
+                ? formatPaceStatusLabel(status, lang)
+                : `${formatPaceStatusLabel(status, lang)} · ${formatPaceDeltaLabel(deltaFraction, lang)}`}
             </div>
           )}
         </div>

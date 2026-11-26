@@ -3,9 +3,8 @@ import { PacedProgress } from "../paced-progress.js";
 import { AppleKey, AppleKeyCombo } from "../ui/apple-keyboard.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import {
-  calculatePace,
   resolveIdealPace,
-  windowProfile,
+  windowPace,
   getProviderMeta,
   formatCurrencyAmount,
   type QuotaSnapshot,
@@ -36,15 +35,7 @@ export function IslandView({
   onOpenDashboard,
   mode = "launcher",
 }: IslandViewProps) {
-  let activeTab: "launcher" | "island" = mode;
-  let setActiveTab: (tab: "launcher" | "island") => void = () => {};
-  try {
-    const [tab, setTab] = React.useState<"launcher" | "island">(mode);
-    activeTab = tab;
-    setActiveTab = setTab;
-  } catch {
-    activeTab = mode;
-  }
+  const [activeTab, setActiveTab] = React.useState<"launcher" | "island">(mode);
 
   return (
     <div className="flex flex-col space-y-4 max-w-[420px] mx-auto p-4 text-zinc-100">
@@ -177,7 +168,11 @@ export function IslandView({
                   if (!main) return null;
 
                   const reset = main.resetAt ? new Date(main.resetAt) : null;
-                  const pace = resolveIdealPace(main, s.provider, now);
+                  const wPace = windowPace(main, now, { fetchedAt: s.fetchedAt });
+                  const pace =
+                    wPace?.idealRemainingPercent != null
+                      ? wPace
+                      : resolveIdealPace(main, s.provider, now);
 
                   return (
                     <div
