@@ -1,0 +1,196 @@
+// Reads token and quota metadata from local transcripts without persisting conversation content.
+import { lstat, readdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import {
+  DURABILITY_PROVIDERS,
+  type DurabilityCoverage,
+  type DurabilityProvider,
+  type DurabilityQuotaSample,
+  type DurabilityTurn,
+} from "@kuota/core";
+import { emptyJsonlCursor, readAppendedJsonl } from "./jsonl-reader.js";
+import { discoverAgentUsagePaths } from "./paths.js";
+import { readClaudeValue } from "./readers/claude.js";
+import { readCodexValue } from "./readers/codex.js";
+import { countField, hashOpaque, jsonObject, modelIdentifier, nestedObject } from "./readers/common.js";
+import { emptyAgentUsageParserState } from "./store.js";
+
+function timestamp(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+export function readAntigravityResponse(value: unknown): DurabilityTurn | null {
+  const row = jsonObject(value);
+  if (row?.type !== "PLANNER_RESPONSE") return null;
+  const at = timestamp(row.created_at);
+  const input = countField(row, "input_tokens", true);
+  const cacheRead = countField(row, "cache_read_tokens", false);
+  const output = countField(row, "output_tokens", true);
+  if (!at || input === null || cacheRead === null || output === null) return null;
+  return {
+    provider: "antigravity", at, model: modelIdentifier(row.model, "unknown"),
+    tokens: { input, cacheRead, output, cacheWrite: 0, reasoning: 0 },
+  };
+}
+
+export function readCodexQuotaSamples(value: unknown): DurabilityQuotaSample[] {
+  const row = jsonObject(value);
+  const payload = jsonObject(row?.payload ?? row?.event);
+  const at = timestamp(row?.timestamp ?? payload?.timestamp);
+  if (!at || payload?.type !== "token_count") return [];
+  const info = nestedObject(payload, "info");
+  const limits = jsonObject(payload.rate_limits ?? info?.rate_limits);
+  if (!limits) return [];
+
+  const limitId = modelIdentifier(limits.limit_id, "codex");
+  return ["primary", "secondary"].flatMap((slot): DurabilityQuotaSample[] => {
+    const window = nestedObject(limits, slot);
+    if (!window) return [];
+    const { used_percent: usedPercent, window_minutes: minutes, resets_at: reset } = window;
+    if (typeof usedPercent !== "number" || !Number.isFinite(usedPercent) ||
+        usedPercent < 0 || usedPercent > 100) return [];
+    const durationMs = typeof minutes === "number" && Number.isSafeInteger(minutes) &&
+      minutes > 0 && minutes <= 31 * 24 * 60 ? minutes * 60_000 : null;
+    const seconds = typeof reset === "number" && Number.isFinite(reset) && reset > 0 &&
+      reset <= 8_640_000_000_000 ? new Date(reset * 1000).toISOString() : timestamp(reset);
+    const cadence = minutes === 10080 ? "weekly" : minutes === 300 ? "5h"
+      : durationMs !== null ? `${minutes}m` : slot;
+    return [{
+      provider: "codex", source: "codex-session", scope: null, epochId: null,
+      windowId: limitId === "codex" ? cadence : `${limitId}.${cadence}`,
+      at, usedPercent, resetAt: seconds, startAt: null, durationMs, semantics: "fixed",
+    }];
+  });
+}
+
+async function listFiles(
+  root: string,
+  provider: DurabilityProvider,
+  from: number,
+  coverage: DurabilityCoverage,
+): Promise<string[]> {
+  const pending = [root];
+  const files: string[] = [];
+  while (pending.length > 0) {
+    const directory = pending.pop()!;
+    try {
+      const entries = await readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        const path = join(directory, entry.name);
+        if (provider === "antigravity" && entry.isDirectory()) {
+          const transcript = join(path, ".system_generated", "logs", "transcript.jsonl");
+          const stat = await lstat(transcript).catch((error: unknown) => {
+            if (jsonObject(error)?.code !== "ENOENT") coverage.readFailures += 1;
+            return null;
+          });
+          if (stat?.isFile() && stat.mtimeMs >= from) files.push(transcript);
+        } else if (entry.isDirectory()) {
+          pending.push(path);
+        } else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+          const stat = await lstat(path).catch(() => null);
+          if (stat === null) coverage.readFailures += 1;
+          else if (stat.mtimeMs >= from) files.push(path);
+        }
+      }
+    } catch (error) {
+      if (directory !== root || jsonObject(error)?.code !== "ENOENT") coverage.readFailures += 1;
+    }
+  }
+  return files.sort();
+}
+
+function codexEventType(value: unknown): unknown {
+  const row = jsonObject(value);
+  return jsonObject(row?.payload ?? row?.event)?.type;
+}
+
+/** Scans only recently modified files. Reads each from the start to retain cumulative counter context. */
+export async function readLocalDurabilityInputs(options: {
+  homeDirectory: string;
+  from: Date;
+  now: Date;
+  environment?: Readonly<Record<string, string | undefined>>;
+}): Promise<{ turns: DurabilityTurn[]; quota: DurabilityQuotaSample[]; coverage: DurabilityCoverage[] }> {
+  const { homeDirectory, from, now } = options;
+  const paths = discoverAgentUsagePaths(homeDirectory, options.environment);
+  const roots = {
+    codex: paths.codexSessionDirectories,
+    claude: [paths.claudeProjectsDirectory],
+    antigravity: ["antigravity-cli", "antigravity"].map((name) => join(homeDirectory, ".gemini", name, "brain")),
+  };
+  const fromIso = from.toISOString();
+  const toIso = now.toISOString();
+  const inRange = (at: string) => at >= fromIso && at <= toIso;
+  const results = await Promise.all(DURABILITY_PROVIDERS.map(async (provider) => {
+    const coverage: DurabilityCoverage = { provider, filesScanned: 0, readFailures: 0, invalidLines: 0, mixedCodexFiles: 0 };
+    const quota: DurabilityQuotaSample[] = [];
+    const turns = new Map<string, DurabilityTurn>();
+    for (const root of roots[provider]) {
+      const files = await listFiles(root, provider, from.getTime(), coverage);
+      for (const file of files) {
+        const fileTurns = new Map<string, DurabilityTurn>();
+        const cumulativeTurns = new Map<string, DurabilityTurn>();
+        const fileQuota: DurabilityQuotaSample[] = [];
+        const session = hashOpaque(`${provider}:${file}`);
+        const antiSession = basename(dirname(dirname(dirname(file))));
+        let state = { ...emptyAgentUsageParserState(), sessionKey: session };
+        try {
+          const result = await readAppendedJsonl(file, emptyJsonlCursor(), (value) => {
+            const row = jsonObject(value);
+            if (provider === "antigravity") {
+              const turn = readAntigravityResponse(value);
+              if (turn && inRange(turn.at)) {
+                const key = JSON.stringify([antiSession, row?.step_index ?? null, turn.at, turn.model, turn.tokens]);
+                fileTurns.set(key, { ...turn, sessionKey: hashOpaque(antiSession) });
+              } else if (!turn && row?.type === "PLANNER_RESPONSE") coverage.invalidLines += 1;
+              return;
+            }
+            const at = timestamp(row?.timestamp ?? jsonObject(row?.payload ?? row?.event)?.timestamp);
+            if (provider === "codex" && at && inRange(at) && root === roots.codex[0]) {
+              fileQuota.push(...readCodexQuotaSamples(value));
+            }
+            // Reject missing timestamps for usage. Metadata still establishes session and model context.
+            if (!at && row?.type !== "session_meta" && row?.type !== "turn_context" &&
+                row?.type !== "model_context") return;
+            const cumulative = provider === "codex" && codexEventType(value) === "token_count";
+            const parsed = provider === "codex"
+              ? readCodexValue(value, cumulative ? { ...state, sawUsageRecords: false } : state, now)
+              : readClaudeValue(value, state, now);
+            state = { ...parsed.state, sessionKey: parsed.state.sessionKey ?? session };
+            if (!at || at > toIso || (provider === "claude" && !inRange(at))) return;
+            if (inRange(at)) coverage.invalidLines += parsed.invalidRecords;
+            for (const record of parsed.records) {
+              const target = cumulative ? cumulativeTurns : fileTurns;
+              target.set(record.id, { provider, at, model: record.model, tokens: record.tokens, sessionKey: state.sessionKey });
+            }
+          });
+          coverage.invalidLines += result.invalidLines;
+          if (result.restarted) {
+            coverage.readFailures += 1;
+            continue;
+          }
+          coverage.filesScanned += 1;
+          // Cumulative and exact entries can represent the same response in either order.
+          // Prefer one representation for a mixed file and expose the uncertainty.
+          const hasCumulative = [...cumulativeTurns.values()].some((turn) => inRange(turn.at));
+          const hasDetailed = [...fileTurns.values()].some((turn) => inRange(turn.at));
+          if (hasCumulative && hasDetailed) coverage.mixedCodexFiles += 1;
+          for (const [id, turn] of (hasCumulative ? cumulativeTurns : fileTurns)) {
+            if (inRange(turn.at)) turns.set(id, turn);
+          }
+          quota.push(...fileQuota);
+        } catch {
+          coverage.readFailures += 1;
+        }
+      }
+    }
+    return { turns: [...turns.values()], quota, coverage };
+  }));
+  return {
+    turns: results.flatMap((result) => result.turns),
+    quota: results.flatMap((result) => result.quota),
+    coverage: results.map((result) => result.coverage),
+  };
+}

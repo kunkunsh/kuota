@@ -16,6 +16,7 @@ export type DashboardRoute =
   | "detail"
   | "connections"
   | "usage"
+  | "durability"
   | "projects"
   | "benchmarks"
   | "data"

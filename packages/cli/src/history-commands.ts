@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { Command, Options } from "@effect/cli";
 import { Effect, Option } from "effect";
@@ -7,6 +8,7 @@ import {
   buildForecastV1,
   calculatePace,
   historyEventsFromSnapshot,
+  makeUnavailableSnapshot,
   windowProfile,
   type ForecastMode,
   type ProviderId,
@@ -14,7 +16,10 @@ import {
   type QuotaSnapshot,
 } from "@kuota/core";
 import { createLocalJsonlJournal, defaultHistoryDirectory } from "@kuota/history";
-import { PROVIDER_METADATA, isProviderId, readAll, type QuotaProvider } from "@kuota/providers";
+import {
+  PROVIDER_METADATA, isProviderId, readAll, readAntigravity, readClaude,
+  readLatestCodexSessionRateLimits, type QuotaProvider,
+} from "@kuota/providers";
 
 export interface CliRuntime {
   /** Journal directory. Default: $KUOTA_HISTORY_DIR or the platform data directory. */
@@ -43,6 +48,26 @@ async function loadDeviceId(directory: string): Promise<string> {
 }
 
 const DAY = 86_400_000;
+
+// Only the release whose /usage handling was verified is invoked unattended.
+const zeroTokenProviders = [
+  {
+    id: "codex", label: "OpenAI Codex", read: () => Effect.promise(async () =>
+      (await readLatestCodexSessionRateLimits(process.env.CODEX_HOME)) ??
+        makeUnavailableSnapshot("codex", "LOCAL_QUOTA_UNAVAILABLE"),
+    ),
+  },
+  {
+    id: "claude", label: "Claude Code", read: () => readClaude({
+      allowPtyFallback: false,
+      credentialsFile: join(homedir(), ".claude", ".credentials.json"),
+      ...(process.platform === "darwin" ? {
+        planUsageHistoryFile: join(homedir(), "Library", "Application Support", "Claude", "plan-usage-history.json"),
+      } : {}),
+    }),
+  },
+  { id: "antigravity", label: "Google Antigravity", read: () => readAntigravity({ requiredVersion: "1.5.18" }) },
+] satisfies readonly QuotaProvider[];
 
 export function historyCommands(
   output: CliOutputLike,
@@ -94,21 +119,25 @@ export function historyCommands(
     "collect",
     {
       once: Options.boolean("once"),
+      zeroToken: Options.boolean("zero-token"),
       daemon: Options.boolean("daemon"),
       interval: Options.withDefault(Options.integer("interval"), 15),
       provider,
       json,
     },
-    ({ once, daemon, interval, provider: p, json: asJson }) =>
+    ({ once, zeroToken, daemon, interval, provider: p, json: asJson }) =>
       Effect.gen(function* () {
         if (!once && !daemon) return fail(asJson, "ONCE_REQUIRED");
         const selected = provSelector(p, asJson);
         if (selected === "bad") return;
-        const ids = selected ? [selected] : PROVIDER_METADATA.map((m) => m.id);
+        const probes = zeroToken ? zeroTokenProviders : providers;
+        if (zeroToken && selected && !probes.some((probe) => probe.id === selected))
+          return fail(asJson, "PROVIDER_NOT_ZERO_TOKEN");
+        const ids = selected ? [selected] : (zeroToken ? probes : PROVIDER_METADATA).map((m) => m.id);
 
         const runBatch = async () => {
           const snapshots: readonly QuotaSnapshot[] = await Effect.runPromise(
-            readAll(ids, providers),
+            readAll(ids, probes),
           );
           const store = journal();
           const deviceId = runtime.deviceId ?? (await loadDeviceId(directory));
@@ -123,7 +152,7 @@ export function historyCommands(
           for (const snapshot of snapshots) {
             const events = historyEventsFromSnapshot(snapshot, {
               deviceId,
-              accountScope: null,
+              accountScope: snapshot.accountId ?? null,
               recordedAt,
             });
             try {

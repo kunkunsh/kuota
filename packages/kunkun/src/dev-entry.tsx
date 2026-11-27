@@ -939,7 +939,8 @@ function DevApp() {
     void fetchLiveStatus(false);
   }, [fetchLiveStatus]);
 
-  if (loading && snapshots.length === 0) {
+  const directDurability = initialRoute === "durability" || window.location.hash === "#/durability";
+  if (loading && snapshots.length === 0 && !directDurability) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-[var(--app-bg)] text-[var(--app-text)]">
         <Loader

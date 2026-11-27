@@ -36,6 +36,7 @@ import { OverviewView } from "./components/views/overview-view.js";
 import { HistoryView } from "./components/views/history-view.js";
 import { ProviderDetailView } from "./components/views/provider-detail-view.js";
 import { ConnectionsView } from "./components/views/connections-view.js";
+import { DurabilityView } from "./components/views/durability-view.js";
 import { UsageView } from "./components/views/usage-view.js";
 import { ProjectsView } from "./components/views/projects-view.js";
 import { BenchmarksView } from "./components/views/benchmarks-view.js";
@@ -54,6 +55,7 @@ export type DashboardRoutePath =
   | "/detail"
   | "/connections"
   | "/usage"
+  | "/durability"
   | "/projects"
   | "/benchmarks"
   | "/data"
@@ -145,6 +147,7 @@ function DashboardLayout() {
     { to: "/history", labelKey: "nav.history", fallback: "History & Forecast", icon: LineChart },
     { to: "/detail", labelKey: "nav.detail", fallback: "Provider Detail", icon: Layers },
     { to: "/connections", labelKey: "nav.connections", fallback: "Connections", icon: Cable },
+    { to: "/durability", labelKey: "nav.durability", fallback: "Durability & ROI", icon: Activity },
     { to: "/usage", labelKey: "nav.usage", fallback: "Usage & Value", icon: CircleDollarSign },
     { to: "/projects", labelKey: "nav.projects", fallback: "Projects", icon: FolderGit2 },
     { to: "/benchmarks", labelKey: "nav.benchmarks", fallback: "Benchmarks", icon: Activity },
@@ -407,6 +410,12 @@ const usageRoute = createRoute({
   },
 });
 
+const durabilityRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: "/durability",
+  component: DurabilityView,
+});
+
 const projectsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: "/projects",
@@ -489,6 +498,7 @@ const routeTree = rootRoute.addChildren([
     detailRoute,
     connectionsRoute,
     usageRoute,
+    durabilityRoute,
     projectsRoute,
     benchmarksRoute,
     dataRoute,

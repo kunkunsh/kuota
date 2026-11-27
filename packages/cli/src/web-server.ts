@@ -10,6 +10,7 @@ import { createAgentUsageService, type AgentUsageService } from "@kuota/agent-us
 import {
   aggregateQuota,
   createDefaultPortfolio,
+  normalizeDurabilityDays,
   type QuotaHorizon,
   type WeightMode,
 } from "@kuota/core";
@@ -30,6 +31,8 @@ import {
   type QuotaProvider,
 } from "@kuota/providers";
 import { collectSnapshots, queryHistory, queryForecasts } from "./history-service.js";
+import { defaultInsightsPath, loadDurability, loadDurabilityInsights } from "./durability-service.js";
+import { renderDurabilityHtml } from "./durability-html.js";
 import type { CliOutput } from "./commands.js";
 
 const MIME_TYPES: Record<string, string> = {
@@ -53,6 +56,7 @@ export interface WebServerOptions {
   port?: number;
   host?: string;
   open?: boolean;
+  durability?: boolean;
 }
 
 function defaultAgentUsageService(): AgentUsageService {
@@ -130,12 +134,27 @@ export async function createWebServer(
   },
   providersArg?: readonly QuotaProvider[],
   agentUsageService?: AgentUsageService,
+  reportEnabled = false,
 ): Promise<Server> {
   const providers = providersArg ?? builtInProviders();
   const readSnapshots = (ids: readonly string[]) =>
     providersArg ? readAll(ids, providers) : readAllWithAccounts(ids, providers);
   const webDir = await findWebDir();
   let cachedEnvelope: { data: string; expiresAt: number } | null = null;
+
+  const durabilityCache = new Map<number, { expiresAt: number; result: ReturnType<typeof loadDurability> }>();
+  const cachedDurability = (days: number) => {
+    const previous = durabilityCache.get(days);
+    if (previous && previous.expiresAt > Date.now()) return previous.result;
+    const entry = { expiresAt: Infinity, result: loadDurability(days) };
+    durabilityCache.set(days, entry);
+    void entry.result.then(() => {
+      entry.expiresAt = Date.now() + 60_000;
+    }, () => { if (durabilityCache.get(days) === entry) durabilityCache.delete(days); });
+    return entry.result;
+  };
+
+  const canReadDurability = () => reportEnabled || readConfigSync().agentUsageEnabled === true;
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     if (!hasTrustedOrigin(req)) {
@@ -157,6 +176,67 @@ export async function createWebServer(
     if (pathname === "/api/health") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ status: "ok", timestamp: new Date().toISOString() }));
+      return;
+    }
+
+    if (pathname === "/api/durability") {
+      const json = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+      const reject = (status: number, code: string, extra = {}) => {
+        res.writeHead(status, { ...json, ...extra });
+        res.end(JSON.stringify({ error: { code } }));
+      };
+      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") ||
+          !["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)) {
+        reject(403, "LOCAL_REQUEST_REQUIRED");
+        return;
+      }
+      if (req.method !== "GET") {
+        reject(405, "METHOD_NOT_ALLOWED", { Allow: "GET, OPTIONS" });
+        return;
+      }
+      const days = normalizeDurabilityDays(url.searchParams.get("days"));
+      if (days === null) {
+        reject(400, "INVALID_DAYS");
+        return;
+      }
+      if (!canReadDurability()) {
+        durabilityCache.clear();
+        if (url.searchParams.get("format") === "html" && url.searchParams.get("download") !== "1") {
+          res.writeHead(403, {
+            "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
+          });
+          res.end('<!doctype html><meta charset="utf-8"><title>Durability &amp; ROI</title><body style="color-scheme:dark;background:#0c1017;color:#e7eef8;font:16px system-ui;padding:24px"><h1>Durability &amp; ROI</h1><p>Start <code>kuota web --durability</code> to allow this server to read local usage, or enable local agent usage in Kuota.</p></body>');
+        } else reject(403, "DURABILITY_DISABLED");
+        return;
+      }
+      try {
+        const [data, sidecar] = await Promise.all([
+          cachedDurability(days), loadDurabilityInsights(defaultInsightsPath()),
+        ]);
+        if (!canReadDurability()) {
+          durabilityCache.clear();
+          reject(403, "DURABILITY_DISABLED");
+          return;
+        }
+        const report = { ...data, insights: sidecar.insights };
+        if (url.searchParams.get("format") === "html") {
+          const download = url.searchParams.get("download") === "1";
+          const body = renderDurabilityHtml(report, { embedded: !download });
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "frame-ancestors 'self'",
+            ...(download ? { "Content-Disposition": 'attachment; filename="quota-durability-dashboard.html"' } : {}),
+          });
+          res.end(body);
+        } else {
+          res.writeHead(200, json);
+          res.end(JSON.stringify(report));
+        }
+      } catch {
+        reject(503, "DURABILITY_UNAVAILABLE");
+      }
       return;
     }
 
@@ -582,7 +662,7 @@ export async function startWebServer(
   const port = options.port ?? 5173;
   const host = options.host ?? "127.0.0.1";
   const shouldOpen = options.open ?? true;
-  const server = await createWebServer(output, providers, agentUsageService);
+  const server = await createWebServer(output, providers, agentUsageService, options.durability);
 
   return new Promise((resolve) => {
     server.listen(port, host, () => {
@@ -593,6 +673,9 @@ export async function startWebServer(
       if (shouldOpen) {
         openBrowser(serverUrl);
       }
+
+      // The explicit report server relies on the scheduled quota collector.
+      if (options.durability) return;
 
       // Initial background snapshot collection (delayed 3s after startup)
       setTimeout(() => {

@@ -137,3 +137,13 @@ describe("historyEventsFromSnapshot", () => {
     expect(decodeHistoryEvent({ ...e, schemaVersion: 2 })._tag).toBe("Left");
   });
 });
+
+it("records a provider-supplied weekly duration even near a Codex reset", () => {
+  const [event] = historyEventsFromSnapshot(snap({
+    provider: "codex", windows: [{
+      windowId: "primary", resetAt: "2026-11-06T02:00:00.000Z",
+      usedPercent: 80, remainingPercent: 20, windowSeconds: 604_800,
+    }],
+  }), options);
+  expect(event?.startAt).toBe("2026-10-30T02:00:00.000Z");
+});

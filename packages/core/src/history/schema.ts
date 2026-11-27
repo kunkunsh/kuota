@@ -160,7 +160,10 @@ export function historyEventsFromSnapshot(
 
   const state = options.stale ? "stale" : snapshot.status === "partial" ? "partial" : "ok";
   return measurable.map((window) => {
-    const profile = windowProfile(snapshot.provider, window.windowId, window.resetAt);
+    const profile = windowProfile(snapshot.provider, window.windowId, window.resetAt, new Date(observedMs));
+    const durationMs = typeof window.windowSeconds === "number" &&
+      Number.isFinite(window.windowSeconds) && window.windowSeconds > 0
+      ? window.windowSeconds * 1000 : profile.durationMs;
     const semantics = options.semanticsForWindow?.(window.windowId) ?? profile.semantics;
     const resetMs = window.resetAt === null ? NaN : Date.parse(window.resetAt);
     const hasReset = Number.isFinite(resetMs);
@@ -169,8 +172,8 @@ export function historyEventsFromSnapshot(
     const startAt =
       providedStart !== null && Number.isFinite(Date.parse(providedStart))
         ? new Date(providedStart).toISOString()
-        : hasReset && profile.durationMs !== null
-          ? new Date(resetMs - profile.durationMs).toISOString()
+        : hasReset && durationMs !== null
+          ? new Date(resetMs - durationMs).toISOString()
           : null;
     const usedPercent = window.usedPercent as number;
     const remaining = validPercent(window.remainingPercent)

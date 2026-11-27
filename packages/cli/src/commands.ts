@@ -18,6 +18,7 @@ import {
   type WeightMode,
 } from "@kuota/core";
 import type { AgentUsageService } from "@kuota/agent-usage";
+import { durabilityCommands } from "./durability-commands.js";
 import { agentUsageCommands } from "./agent-usage-commands.js";
 import { historyCommands, type CliRuntime } from "./history-commands.js";
 import {
@@ -243,8 +244,9 @@ export async function runCli(
         port: Options.optional(Options.integer("port")),
         host: Options.optional(Options.text("host")),
         noOpen: Options.boolean("no-open"),
+        durability: Options.boolean("durability"),
       },
-      ({ port, host, noOpen }) =>
+      ({ port, host, noOpen, durability }) =>
         Effect.promise(async () => {
           const { startWebServer } = await import("./web-server.js");
           await startWebServer(
@@ -252,6 +254,7 @@ export async function runCli(
               port: Option.getOrUndefined(port),
               host: Option.getOrUndefined(host),
               open: !noOpen,
+              durability,
             },
             output,
             providers,
@@ -407,6 +410,7 @@ export async function runCli(
       ...historyCommands(output, providers, runtime, (code) => {
         exitCode = code;
       }),
+      ...durabilityCommands(output, runtime, (code) => { exitCode = code; }),
       ...agentUsageCommands(output, agentUsageService, (code) => {
         exitCode = code;
       }),

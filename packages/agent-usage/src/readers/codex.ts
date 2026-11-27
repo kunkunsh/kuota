@@ -146,6 +146,15 @@ export function readCodexLine(
   } catch {
     return { ...eventResult(state), invalidRecords: 1 };
   }
+  return readCodexValue(parsed, state, now);
+}
+
+/** Parses a decoded JSONL value for readers that already stream JSON. */
+export function readCodexValue(
+  parsed: unknown,
+  state: AgentUsageParserStateV1,
+  now: Date,
+): AgentUsageLineResult {
   if (!isJsonObject(parsed)) return { ...eventResult(state), invalidRecords: 1 };
 
   const source = parsed;

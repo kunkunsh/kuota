@@ -248,6 +248,8 @@ function execute(binary: string, args: string[], options: ProcessOptions): Promi
 
 export interface AgyOptions {
   binary?: string;
+  /** The unattended sampler fails closed when the verified slash-command release changes. */
+  requiredVersion?: string;
   timeoutMs?: number;
   maxOutputBytes?: number;
   accountId?: string;
@@ -275,7 +277,9 @@ export function readAntigravity(options: AgyOptions = {}): Effect.Effect<QuotaSn
         timeoutMs: 3000,
         maxOutputBytes: 8192,
       });
-      if (!parseAgyVersion(version)) throw new AgyProbeError("UNSUPPORTED_VERSION");
+      if (!parseAgyVersion(version) || (options.requiredVersion && version.trim() !== options.requiredVersion)) {
+        throw new AgyProbeError("UNSUPPORTED_VERSION");
+      }
       const text = await execute(
         binary,
         ["-p", "/usage", "--output-format", "json", "--print-timeout", "90s"],
