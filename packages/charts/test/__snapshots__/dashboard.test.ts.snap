@@ -4,7 +4,7 @@ exports[`dashboard chart options > daily plots local records and exposes their t
 
 exports[`dashboard chart options > drift plots local records and exposes their table in both report hosts 1`] = `"bc79348bcceafa94aabb6c3918ff82f9b6ae3d4a3bc6f27fbf7a036b3133f8e8"`;
 
-exports[`dashboard chart options > radar plots local records and exposes their table in both report hosts 1`] = `"7f6cc122fdb91829de20e662d4a54d1dbeaf0ac497f6c1b8d93f6cdf2c1587cc"`;
+exports[`dashboard chart options > radar plots local records and exposes their table in both report hosts 1`] = `"c8092384e9e664f612cdfcc3ddbfbc057bd87142fecb5e1ffc927c88457cb1a6"`;
 
 exports[`dashboard chart options > rings plots local records and exposes their table in both report hosts 1`] = `"219d4fe6b73de6024acf319944f22ad0288a722ed522ad1846af15b27df5f309"`;
 

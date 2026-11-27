@@ -16,6 +16,9 @@ import {
   tableFor,
   unplotted,
   usageTiles,
+  comparisonScales,
+  comparisonScaleList,
+  type ComparisonScale,
   type ChartInputs,
   type ChartOption,
   type ChartState,
@@ -214,6 +217,21 @@ function Dashboard({
             </button>
           ))}
         </div>
+        <div className="qr-segment" role="group" aria-label="Comparison scale">
+          <span className="qr-label">Scale:</span>
+          {comparisonScaleList.map((scale) => (
+            <button
+              type="button"
+              className="qr-button"
+              key={scale}
+              data-chart-scale={scale}
+              aria-pressed={state.scale === scale}
+              onClick={() => setState((value) => ({ ...value, scale }))}
+            >
+              {comparisonScales[scale]}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           className="qr-button"
@@ -324,6 +342,25 @@ function Dashboard({
                       {showStorage ? "Hide storage inventory" : "Full storage inventory"}
                     </button>
                   </div>
+                ) : id === "radar" ? (
+                  <div className="qr-chart-action">
+                    <label>
+                      Scale{" "}
+                      <select
+                        value={state.scale}
+                        onChange={(e) => {
+                          const scale = e.target.value as ComparisonScale;
+                          setState((value) => ({ ...value, scale }));
+                        }}
+                      >
+                        {comparisonScaleList.map((scale) => (
+                          <option key={scale} value={scale}>
+                            {comparisonScales[scale]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                 ) : id === "daily" && state.date ? (
                   <div className="qr-chart-action">
                     <label>
@@ -361,7 +398,7 @@ function Dashboard({
           );
         })}
       </div>
-      <ReportDetails report={report} />
+      <ReportDetails report={report} scale={state.scale} />
     </>
   );
 }
@@ -392,14 +429,14 @@ function ChartCard({
   const date = id === "daily" ? state.date : null;
   const driftBasis = id === "drift" ? state.driftBasis : "index";
   const driftFilter = id === "drift" ? state.driftFilter : "";
-  const { decals } = state;
+  const { decals, scale } = state;
   const option = useMemo(
-    () => chartFor(id, input, { basis, date, driftBasis, driftFilter, decals }),
-    [id, input, basis, date, driftBasis, driftFilter, decals],
+    () => chartFor(id, input, { basis, date, driftBasis, driftFilter, decals, scale }),
+    [id, input, basis, date, driftBasis, driftFilter, decals, scale],
   );
   const table = useMemo(
-    () => tableFor(id, input, { basis, date, driftBasis, driftFilter, decals }),
-    [id, input, basis, date, driftBasis, driftFilter, decals],
+    () => tableFor(id, input, { basis, date, driftBasis, driftFilter, decals, scale }),
+    [id, input, basis, date, driftBasis, driftFilter, decals, scale],
   );
   return (
     <>

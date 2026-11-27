@@ -5,12 +5,15 @@ import type {
   DurabilityReport,
   DurabilityProvider,
   SessionStorageReport,
+  ActualPlanTier,
 } from "@kuota/core";
 import { providerNames, theme } from "./theme.js";
 
+export type { ActualPlanTier };
+
 export type ChartReport = Pick<
   DurabilityReport,
-  "from" | "generatedAt" | "timezone" | "daily" | "models" | "windows" | "resetTimelines"
+  "from" | "generatedAt" | "timezone" | "daily" | "models" | "windows" | "resetTimelines" | "actualPlanTiers"
 >;
 export type Timeline = ChartReport["resetTimelines"][number];
 export type Window = ChartReport["windows"][number];
@@ -34,6 +37,70 @@ export const chartBases = Object.keys(bases).filter(isChartBasis);
 
 export function isChartBasis(value: string): value is ChartBasis {
   return Object.hasOwn(bases, value);
+}
+
+export const comparisonScales = {
+  actual: "Actual (Subscribed)",
+  "1x": "1x Base ($20 eq)",
+  "5x": "5x ($100 eq)",
+  "10x": "10x ($200 eq)",
+  "20x": "20x ($200 eq)",
+} as const;
+
+export type ComparisonScale = keyof typeof comparisonScales;
+export const comparisonScaleList = Object.keys(comparisonScales) as readonly ComparisonScale[];
+
+export const comparisonMultipliers: Record<ComparisonScale, number | null> = {
+  actual: null,
+  "1x": 1,
+  "5x": 5,
+  "10x": 10,
+  "20x": 20,
+};
+
+export function isComparisonScale(value: string): value is ComparisonScale {
+  return Object.hasOwn(comparisonScales, value);
+}
+
+export function resolveTargetMultiplier(scale: ComparisonScale | number | null | undefined): number | null {
+  if (scale === null || scale === undefined || scale === "actual") return null;
+  if (typeof scale === "number") return Number.isFinite(scale) && scale > 0 ? scale : null;
+  return comparisonMultipliers[scale] ?? null;
+}
+
+export function normalizeWeeklyCapacity(
+  capacity: {
+    freshInput: number;
+    output: number;
+    tierSAOutput: number;
+    solEqOutput: number;
+    cacheRead?: number;
+  },
+  actualMultiplier: number,
+  targetMultiplier: number | null,
+) {
+  const safeActual = actualMultiplier > 0 ? actualMultiplier : 1;
+  const factor = targetMultiplier !== null ? targetMultiplier / safeActual : 1;
+  const isExtrapolated = targetMultiplier !== null && targetMultiplier !== safeActual;
+
+  const annotation = !isExtrapolated
+    ? `Native ${safeActual}x`
+    : safeActual > targetMultiplier
+      ? `Scaled ${safeActual}x → ${targetMultiplier}x`
+      : `Extrapolated from ${safeActual}x → ${targetMultiplier}x`;
+
+  return {
+    freshInput: capacity.freshInput * factor,
+    output: capacity.output * factor,
+    tierSAOutput: capacity.tierSAOutput * factor,
+    solEqOutput: capacity.solEqOutput * factor,
+    ...(capacity.cacheRead !== undefined ? { cacheRead: capacity.cacheRead * factor } : {}),
+    actualMultiplier: safeActual,
+    targetMultiplier,
+    scaleFactor: factor,
+    isExtrapolated,
+    annotation,
+  };
 }
 
 export function modelValue(row: Model, basis: ChartBasis): number {

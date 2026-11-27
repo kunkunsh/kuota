@@ -4,7 +4,7 @@ import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, isAbsolute, sep } from "node:path";
 import { readLocalDurabilityInputs } from "@kuota/agent-usage";
-import { buildDurabilityReport, claudeDesktopQuota, decodeDurabilityInsights, durabilityRangeStart, quotaSampleFromHistory, type DurabilityRange, type DurabilitySource, type DurabilityTurn } from "@kuota/core";
+import { buildDurabilityReport, claudeDesktopQuota, decodeDurabilityInsights, durabilityRangeStart, quotaSampleFromHistory, type DurabilityInsights, type DurabilityProvider, type DurabilityRange, type DurabilitySource, type DurabilityTurn } from "@kuota/core";
 import { defaultHistoryDirectory } from "@kuota/history";
 import { queryHistory } from "./history-service.js";
 
@@ -46,13 +46,18 @@ export async function loadDurability(days: DurabilityRange, options: {
   homeDirectory?: string;
   now?: Date;
   onLocalTurns?: (turns: readonly DurabilityTurn[]) => void;
+  insights?: DurabilityInsights | null;
+  planTierOverrides?: Partial<Record<DurabilityProvider, string | number>>;
 } = {}) {
   const now = options.now ?? new Date();
   const from = durabilityRangeStart(days, now);
   const directory = options.directory ?? defaultHistoryDirectory();
   const home = options.homeDirectory ?? homedir();
   const desktopPath = join(home, "Library", "Application Support", "Claude", "plan-usage-history.json");
-  const [local, history, device, desktop] = await Promise.all([
+  const insightsPromise = options.insights !== undefined
+    ? Promise.resolve({ insights: options.insights })
+    : loadDurabilityInsights(defaultInsightsPath(directory)).catch(() => ({ insights: null }));
+  const [local, history, device, desktop, insightsRes] = await Promise.all([
     readLocalDurabilityInputs({ homeDirectory: home, from, now }),
     queryHistory({ directory, from: from.toISOString(), to: now.toISOString() }),
     readFile(join(directory, "device-id"), "utf8").catch(() => ""),
@@ -60,6 +65,7 @@ export async function loadDurability(days: DurabilityRange, options: {
       (data) => ({ data, readFailures: 0, filesScanned: 1 }),
       (error: NodeJS.ErrnoException) => ({ data: null, readFailures: error.code === "ENOENT" ? 0 : 1, filesScanned: 0 }),
     ),
+    insightsPromise,
   ]);
   options.onLocalTurns?.(local.turns);
   const localDevice = device.trim();
@@ -104,6 +110,8 @@ export async function loadDurability(days: DurabilityRange, options: {
     coverage: local.coverage, invalidHistoryLines: history.invalidLines,
     sources: sources.map((row) => ({ ...row, path: sourceDisplayPath(row.path, home) })),
     resetNotices: local.resetNotices,
+    insights: insightsRes?.insights ?? null,
+    planTierOverrides: options.planTierOverrides,
   });
 }
 

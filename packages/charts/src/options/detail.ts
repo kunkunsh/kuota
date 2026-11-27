@@ -8,6 +8,9 @@ import {
   poolName,
   providerColor,
   compact,
+  resolveTargetMultiplier,
+  normalizeWeeklyCapacity,
+  type ComparisonScale,
   type ChartBasis,
   type ChartInputs,
   type ChartReport,
@@ -166,7 +169,8 @@ export const radarAxes = [
   { name: "Consistency", key: "consistency" },
 ] as const;
 
-export function radarRows({ report, drift }: ChartInputs) {
+export function radarRows({ report, drift }: ChartInputs, scale: ComparisonScale = "actual") {
+  const targetMultiplier = resolveTargetMultiplier(scale);
   return latestWeeklyWindows(report.windows, true).flatMap((row) => {
     const estimate = row.fullEpoch?.capability ?? row.observedInterval.weeklyCapacityCapability;
     const tokens = row.fullEpoch?.projectedWeeklyTokens ?? row.projectedWeeklyTokens;
@@ -176,39 +180,75 @@ export function radarRows({ report, drift }: ChartInputs) {
         (pool) =>
           pool.provider === row.provider && pool.pool === row.windowId && !pool.accountScope,
       )?.weekOverWeek?.solEqPct ?? null;
+
+    const actualMultiplier = row.actualPlanTier?.multiplier ?? 1;
+    const normalized = normalizeWeeklyCapacity(
+      {
+        freshInput: estimate.raw.freshInput,
+        output: estimate.raw.output,
+        tierSAOutput: estimate.tierSA.output,
+        solEqOutput: estimate.solEquivalent.output,
+        cacheRead: tokens.cacheRead,
+      },
+      actualMultiplier,
+      targetMultiplier,
+    );
+
     return [
       {
         name: poolName(row.provider, row.windowId),
         color: providerColor(row.provider),
-        tierSA: estimate.tierSA.output,
-        sol: estimate.solEquivalent.output,
-        fresh: estimate.raw.freshInput,
-        cache: tokens.cacheRead,
+        provider: row.provider,
+        windowId: row.windowId,
+        tierSA: normalized.tierSAOutput,
+        sol: normalized.solEqOutput,
+        fresh: normalized.freshInput,
+        cache: normalized.cacheRead ?? 0,
         headroom: 100 - row.usedPercent,
         consistency: wow === null ? null : Math.max(0, 100 - Math.abs(wow)),
+        actualMultiplier: normalized.actualMultiplier,
+        targetMultiplier: normalized.targetMultiplier,
+        scaleFactor: normalized.scaleFactor,
+        isExtrapolated: normalized.isExtrapolated,
+        annotation: normalized.annotation,
+        actualPlanTier: row.actualPlanTier,
       },
     ];
   });
 }
 
-export function radarOption(inputs: ChartInputs): ChartOption | null {
-  const rows = radarRows(inputs);
+export function radarOption(
+  inputs: ChartInputs,
+  scale: ComparisonScale = "actual",
+): ChartOption | null {
+  const rows = radarRows(inputs, scale);
   if (!rows.length) return null;
   const axes = radarAxes.filter(({ key }) => rows.every((row) => row[key] !== null));
   const max = axes.map(({ key }) => Math.max(1, ...rows.map((row) => row[key] ?? 0)));
   return {
-    legend: { ...legend, top: undefined, bottom: 0 },
+    legend: {
+      ...legend,
+      top: undefined,
+      bottom: 0,
+      formatter: (name: string) => {
+        const row = rows.find((r) => r.name === name);
+        if (!row) return name;
+        return row.isExtrapolated ? `${name} [${row.annotation}]` : `${name} [Native]`;
+      },
+    },
     tooltip: {
       ...tooltip,
       trigger: "item",
       formatter: (p) => {
         const row = rows.find((candidate) => candidate.name === itemName(p));
-        return row
-          ? [
-              row.name,
-              ...axes.map(({ key, name }) => `${name}: ${compact.format(row[key] ?? 0)}`),
-            ].join("\n")
-          : "";
+        if (!row) return "";
+        const badge = row.isExtrapolated
+          ? `⚡ ${row.annotation} (extrapolated)`
+          : `✓ ${row.annotation} (measured native)`;
+        return [
+          `${row.name} · ${badge}`,
+          ...axes.map(({ key, name }) => `${name}: ${compact.format(row[key] ?? 0)}`),
+        ].join("\n");
       },
     },
     radar: {
@@ -224,14 +264,33 @@ export function radarOption(inputs: ChartInputs): ChartOption | null {
     series: [
       {
         type: "radar",
-        symbolSize: 5,
-        data: rows.map((row) => ({
-          name: row.name,
-          value: axes.map(({ key }, i) => ((row[key] ?? 0) / max[i]!) * 100),
-          lineStyle: { width: 2, color: row.color },
-          itemStyle: { color: row.color },
-          areaStyle: { color: row.color, opacity: 0.12 },
-        })),
+        data: rows.map((row) => {
+          const isExtrapolated = row.isExtrapolated;
+          return {
+            name: row.name,
+            value: axes.map(({ key }, i) => ((row[key] ?? 0) / max[i]!) * 100),
+            symbol: "circle",
+            symbolSize: isExtrapolated ? 7 : 5,
+            lineStyle: {
+              width: 2,
+              type: isExtrapolated ? "dashed" : "solid",
+              color: row.color,
+            },
+            itemStyle: isExtrapolated
+              ? {
+                  color: theme.surface,
+                  borderColor: row.color,
+                  borderWidth: 2,
+                }
+              : {
+                  color: row.color,
+                },
+            areaStyle: {
+              color: row.color,
+              opacity: isExtrapolated ? 0.05 : 0.14,
+            },
+          };
+        }),
       },
     ],
   };

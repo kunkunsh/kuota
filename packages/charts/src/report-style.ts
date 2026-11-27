@@ -19,7 +19,11 @@ export const reportStyle = `
 .kuota-report .qr-button,.kuota-report select{background:var(--q-report-surface);border:1px solid var(--q-report-axis);border-radius:8px;padding:5px 10px;color:var(--q-report-text);font:inherit;font-size:13px;text-decoration:none;cursor:pointer}
 .kuota-report .qr-button:hover,.kuota-report .qr-button[aria-pressed=true]{background:var(--q-report-raised)}
 .kuota-report .qr-button[aria-pressed=true]{border-color:var(--q-report-codex)}
-.qr-segment{display:flex;flex-wrap:wrap;gap:5px}
+.qr-segment{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.qr-label{font-size:12px;color:var(--q-report-text2);margin-right:2px}
+.qr-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.qr-badge--native{background:var(--q-report-raised);color:var(--q-report-text2);border:1px solid var(--q-report-axis)}
+.qr-badge--extrapolated{background:rgba(255,159,10,0.12);color:var(--q-report-warn);border:1px dashed var(--q-report-warn)}
 .qr-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:13px;margin-top:13px}
 .qr-card,.qr-verdict{background:var(--q-report-surface);border:1px solid var(--q-report-track);border-radius:13px;padding:14px 16px;min-width:0}
 .qr-card{grid-column:span var(--qr-span,12);scroll-margin-top:20px}

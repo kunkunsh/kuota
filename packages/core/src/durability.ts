@@ -5,6 +5,8 @@ import { CAPABILITY_CATALOG, compareCapability, freshInput, modelCapability } fr
 import type { ClaudeResetNotice, ResetBoundary } from "./quota-epochs.js";
 import { windowPace } from "./metrics/pace.js";
 import { sha256Hex } from "./hash.js";
+import { detectActualPlanTier, type ActualPlanTier } from "./plan-tiers.js";
+import type { DurabilityInsights } from "./durability-insights.js";
 
 const DAY = 86_400_000;
 const EARLIEST_DATE = "0000-01-01T00:00:00.000Z";
@@ -292,7 +294,8 @@ function capacitySteps(samples: readonly DurabilityQuotaSample[], turns: readonl
 }
 
 function windowSummary({ samples, ambiguousOverlap, ambiguousFullEpoch, overlapping }: QuotaSeries,
-  turns: readonly DurabilityTurn[], from: string, fiveHourSaturation: readonly TimeRange[]) {
+  turns: readonly DurabilityTurn[], from: string, fiveHourSaturation: readonly TimeRange[],
+  actualPlanTier: ActualPlanTier = detectActualPlanTier(samples[0]!.provider)) {
   const first = samples[0]!;
   const tail = samples.at(-1)!;
   const comparable = samples.filter((sample) => epochContains(sample, Date.parse(sample.at)));
@@ -413,6 +416,7 @@ function windowSummary({ samples, ambiguousOverlap, ambiguousFullEpoch, overlapp
         ? compareCapability(models, 100 / basisPoints) : null,
     },
     fullEpoch,
+    actualPlanTier,
     timeline: timeline.length ? timeline : samples.map(({ at, usedPercent }) => ({ at, usedPercent })),
   };
 }
@@ -603,8 +607,36 @@ export function buildDurabilityReport(input: {
   invalidHistoryLines?: number;
   sources?: readonly DurabilitySource[];
   resetNotices?: readonly ClaudeResetNotice[];
+  insights?: DurabilityInsights | null;
+  planTierOverrides?: Partial<Record<DurabilityProvider, string | number | Partial<ActualPlanTier>>>;
+  providerMetadata?: Partial<Record<DurabilityProvider, {
+    rateLimitTier?: string | null;
+    planType?: string | null;
+    serviceTier?: string | null;
+    monthlyPriceUsd?: number | null;
+  }>>;
 }) {
   const { days, now } = input;
+  const actualPlanTiers: Record<DurabilityProvider, ActualPlanTier> = {
+    codex: detectActualPlanTier("codex", {
+      insights: input.insights,
+      override: input.planTierOverrides?.codex,
+      localMetadata: input.providerMetadata?.codex,
+      configOverrides: input.planTierOverrides as Record<string, string | number | null>,
+    }),
+    claude: detectActualPlanTier("claude", {
+      insights: input.insights,
+      override: input.planTierOverrides?.claude,
+      localMetadata: input.providerMetadata?.claude,
+      configOverrides: input.planTierOverrides as Record<string, string | number | null>,
+    }),
+    antigravity: detectActualPlanTier("antigravity", {
+      insights: input.insights,
+      override: input.planTierOverrides?.antigravity,
+      localMetadata: input.providerMetadata?.antigravity,
+      configOverrides: input.planTierOverrides as Record<string, string | number | null>,
+    }),
+  };
   const generatedAt = now.toISOString();
   const rangeStart = durabilityRangeStart(days, now).toISOString();
   const within = (at: string) => at >= rangeStart && at <= generatedAt;
@@ -619,7 +651,7 @@ export function buildDurabilityReport(input: {
   const summaries = series.map((entry) => {
     const first = entry.samples[0]!;
     const excluded = durationNear(first.durationMs, 7 * DAY) ? saturation.get(quotaFamily(first)) ?? [] : [];
-    return windowSummary(entry, turns, rangeStart, excluded);
+    return windowSummary(entry, turns, rangeStart, excluded, actualPlanTiers[first.provider]);
   });
   const windows = [...summaries].sort((a, b) => Number(b.tokensPer1Pct !== null) - Number(a.tokensPer1Pct !== null) ||
     b.lastAt.localeCompare(a.lastAt));
@@ -668,6 +700,7 @@ export function buildDurabilityReport(input: {
       .map(([date, entries]) => ({ date, events: entries.length, ...rollup(entries),
         quotaSnapshots: [...(dailyQuotas.get(date)?.values() ?? [])],
       })),
+    actualPlanTiers,
     windows,
   };
 }

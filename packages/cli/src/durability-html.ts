@@ -101,7 +101,7 @@ export function renderDurabilityHtml(report: DurabilityReportWithInsights,
   const { timezone } = report;
   const inputs: ChartInputs = { report: {
     timezone, from: report.from, generatedAt: report.generatedAt, daily: report.daily, models: report.models,
-    windows: report.windows, resetTimelines: report.resetTimelines,
+    windows: report.windows, resetTimelines: report.resetTimelines, actualPlanTiers: report.actualPlanTiers,
   }, checkpoints: options.checkpoints, drift: options.drift, storage: options.storage };
   const runtime = offlineRuntime(inputs);
   const view = { escape, name, when, compact, exact };

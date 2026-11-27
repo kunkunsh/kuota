@@ -2,7 +2,7 @@
 import { chartFor, initialChartState, isCardId, tableFor, unplotted } from "./dashboard.js";
 import { driftBases } from "./options/timeline.js";
 import { mountChart } from "./runtime.js";
-import { isChartBasis, type ChartInputs } from "./view-model.js";
+import { isChartBasis, isComparisonScale, type ChartInputs } from "./view-model.js";
 
 const json = document.getElementById("kuota-report")?.textContent;
 if (json) boot(JSON.parse(json) as ChartInputs);
@@ -94,6 +94,25 @@ function boot(inputs: ChartInputs) {
       updates.get("daily")?.();
     });
   }
+
+  const radarScale = document.querySelector<HTMLSelectElement>("[data-radar-scale]");
+  function chooseScale(scale: string) {
+    if (!isComparisonScale(scale)) return;
+    state.scale = scale;
+    if (radarScale) radarScale.value = scale;
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-chart-scale]")
+      .forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.chartScale === scale)));
+    updates.get("radar")?.();
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-chart-scale]")) {
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      chooseScale(button.dataset.chartScale ?? "");
+    });
+  }
+  radarScale?.addEventListener("change", () => chooseScale(radarScale.value));
+
   for (const control of document.querySelectorAll<HTMLElement>("[data-qr-interactive]"))
     control.hidden = false;
   const driftBasis = document.querySelector<HTMLSelectElement>("[data-drift-basis]");

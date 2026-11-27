@@ -31,6 +31,7 @@ import {
   whole,
   type ChartBasis,
   type ChartInputs,
+  type ComparisonScale,
 } from "./view-model.js";
 import { providers } from "./theme.js";
 
@@ -109,6 +110,7 @@ export type ChartState = {
   basis: ChartBasis;
   driftBasis: DriftChartBasis;
   driftFilter: string;
+  scale: ComparisonScale;
   date: string | null;
   decals: boolean;
 };
@@ -118,6 +120,7 @@ export function initialChartState(inputs: ChartInputs): ChartState {
     basis: "sol",
     driftBasis: "index",
     driftFilter: "",
+    scale: "actual",
     date: inputs.report.daily.at(-1)?.date ?? null,
     decals: false,
   };
@@ -147,7 +150,7 @@ export function chartFor(
       option = shareOption(report);
       break;
     case "radar":
-      option = radarOption(inputs);
+      option = radarOption(inputs, state.scale);
       break;
     case "daily":
       option = dailyOption(report, state.basis, state.date);
@@ -268,9 +271,10 @@ export function tableFor(id: CardId, input: ChartInputs, state: ChartState): Tab
       );
     case "radar":
       return table(
-        ["Pool", ...radarAxes.map((a) => a.name)],
-        radarRows(input).map((row) => [
+        ["Pool", "Basis / Scale", ...radarAxes.map((a) => a.name)],
+        radarRows(input, state.scale).map((row) => [
           row.name,
+          row.annotation,
           ...radarAxes.map(({ key }) => (row[key] === null ? "—" : whole.format(row[key]))),
         ]),
       );

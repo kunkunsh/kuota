@@ -5,6 +5,8 @@ import {
   cards,
   chartBases,
   chartFor,
+  comparisonScaleList,
+  comparisonScales,
   driftBases,
   driftLevels,
   driftPoolName,
@@ -53,6 +55,12 @@ export function offlineControls(inputs: ChartInputs): string {
           `<button type="button" class="${controlClass}" data-chart-basis="${basis}" aria-pressed="${basis === "sol"}">${bases[basis]}</button>`,
       )
       .join("")}</div>
+    <div role="group" aria-label="Comparison scale" class="qr-segment"><span class="qr-label">Scale:</span>${comparisonScaleList
+      .map(
+        (scale) =>
+          `<button type="button" class="${controlClass}" data-chart-scale="${scale}" aria-pressed="${scale === "actual"}">${comparisonScales[scale]}</button>`,
+      )
+      .join("")}</div>
     <button type="button" class="${controlClass}" data-chart-decals aria-pressed="false">Pattern fills</button>
   </div>${
     inputs.drift?.pools.length
@@ -90,6 +98,12 @@ export function offlineCharts(inputs: ChartInputs, dailyDetails: string): string
       </div>`;
     if (id === "storage" && inputs.storage)
       return `<div class="qr-chart-action" data-qr-interactive hidden><button type="button" class="${controlClass}" data-tree-reset>Reset view</button></div>`;
+    if (id === "radar")
+      return `<div class="qr-chart-action" data-qr-interactive hidden>
+      <label>Comparison scale <select data-radar-scale>${comparisonScaleList
+        .map((scale) => `<option value="${scale}">${comparisonScales[scale]}</option>`)
+        .join("")}</select></label>
+      </div>`;
     if (id === "daily" && state.date)
       return `<div class="qr-chart-action" data-qr-interactive hidden>
       <label>Date <select data-day-select>${inputs.report.daily

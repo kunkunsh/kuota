@@ -9,6 +9,8 @@ import {
   timeFormatter,
   whole,
   type TableData,
+  type ComparisonScale,
+  resolveTargetMultiplier,
 } from "@kuota/charts";
 import type { ReactNode } from "react";
 import type { DurabilityReportWithInsights } from "@kuota/core";
@@ -73,29 +75,68 @@ export function DailyDetails({ day }: { day: DurabilityReportWithInsights["daily
   );
 }
 
-export function ReportDetails({ report }: { report: DurabilityReportWithInsights }) {
+export function ReportDetails({
+  report,
+  scale = "actual",
+}: {
+  report: DurabilityReportWithInsights;
+  scale?: ComparisonScale;
+}) {
   const when = timeFormatter(report.timezone);
   const { benchmarks } = report.capabilityCatalog;
   const scores = new Map<string, { intelligence?: number; coding?: number }>(
     Object.entries(benchmarks.scores),
   );
-  const counts = (counters: typeof report.capability.raw) =>
+  const targetMultiplier = resolveTargetMultiplier(scale);
+  const rawCounts = (counters: typeof report.capability.raw) =>
     `${compact.format(counters.freshInput)} in · ${compact.format(counters.output)} out`;
-  const columns = (capability: typeof report.capability) => [
-    counts(capability.raw),
-    counts(capability.tierSA),
-    counts(capability.solEquivalent),
+  const localUsageColumns = (capability: typeof report.capability) => [
+    rawCounts(capability.raw),
+    rawCounts(capability.tierSA),
+    rawCounts(capability.solEquivalent),
   ];
   const capacity = latestWeeklyWindows(report.windows, true).flatMap((row) => {
     const pool = poolName(row.provider, row.windowId);
     const observed = row.observedInterval.weeklyCapacityCapability;
+    const actualTier = row.actualPlanTier ?? report.actualPlanTiers?.[row.provider];
+    const actualMultiplier = actualTier?.multiplier ?? 1;
+    const factor =
+      targetMultiplier !== null
+        ? targetMultiplier / (actualMultiplier > 0 ? actualMultiplier : 1)
+        : 1;
+    const isExtrapolated = targetMultiplier !== null && targetMultiplier !== actualMultiplier;
+    const annotation = !isExtrapolated
+      ? `Native ${actualMultiplier}x`
+      : actualMultiplier > targetMultiplier
+        ? `Scaled ${actualMultiplier}x → ${targetMultiplier}x`
+        : `Extrapolated from ${actualMultiplier}x → ${targetMultiplier}x`;
+
+    const scaleCounts = (counters: { freshInput: number; output: number }) =>
+      `${compact.format(counters.freshInput * factor)} in · ${compact.format(counters.output * factor)} out`;
+    const capacityColumns = (capability: typeof report.capability) => [
+      scaleCounts(capability.raw),
+      scaleCounts(capability.tierSA),
+      scaleCounts(capability.solEquivalent),
+    ];
+
     return [
-      ...(observed ? [[`${pool} · observed interval`, ...columns(observed)]] : []),
+      ...(observed
+        ? [
+            [
+              `${pool} · observed interval`,
+              actualTier?.label ?? "Standard",
+              annotation,
+              ...capacityColumns(observed),
+            ],
+          ]
+        : []),
       ...(row.fullEpoch
         ? [
             [
               `${pool} · full epoch (${row.fullEpoch.basis === "observed-zero-sample" ? "observed" : "inferred"} start)`,
-              ...columns(row.fullEpoch.capability),
+              actualTier?.label ?? "Standard",
+              annotation,
+              ...capacityColumns(row.fullEpoch.capability),
             ],
           ]
         : []),
@@ -112,18 +153,42 @@ export function ReportDetails({ report }: { report: DurabilityReportWithInsights
         <ReportTable
           data={{
             headings: ["Lookback", "Raw", "Tier S+A", "Sol-equivalent"],
-            rows: [["Local usage", ...columns(report.capability)]],
+            rows: [["Local usage", ...localUsageColumns(report.capability)]],
           }}
           numeric
         />
         <h3>Projected capacity at 100% of a weekly quota</h3>
         <ReportTable
           data={{
-            headings: ["Weekly pool / Basis", "Raw", "Tier S+A", "Sol-equivalent"],
+            headings: [
+              "Weekly pool / Basis",
+              "Subscribed Plan",
+              "Basis / Scale",
+              "Raw",
+              "Tier S+A",
+              "Sol-equivalent",
+            ],
             rows: capacity,
           }}
           numeric
         />
+        {report.actualPlanTiers && Object.keys(report.actualPlanTiers).length > 0 && (
+          <details open className="qr-detail">
+            <summary>Subscribed plan tiers &amp; normalization multipliers</summary>
+            <ReportTable
+              data={{
+                headings: ["Provider", "Plan tier", "Multiplier", "Monthly USD", "Source"],
+                rows: Object.entries(report.actualPlanTiers).map(([provider, tier]) => [
+                  providerName(provider),
+                  tier.label,
+                  `${tier.multiplier}x`,
+                  tier.monthlyUsd != null ? `$${tier.monthlyUsd}` : "—",
+                  tier.source,
+                ]),
+              }}
+            />
+          </details>
+        )}
         <details className="qr-detail">
           <summary>Catalog weights and AA reference</summary>
           <p className="qr-description">
