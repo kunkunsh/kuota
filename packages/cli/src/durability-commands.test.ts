@@ -74,3 +74,22 @@ test("an older export cannot replace the latest or same-day archive", async () =
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("renders a linked daily model and quota drill-down from the report's daily rows", async () => {
+  const { renderDurabilityHtml } = await import("./durability-html.js");
+  const now = new Date(2026, 10, 27, 12);
+  const at = now.toISOString();
+  const report = buildDurabilityReport({ now, days: 7, turns: [{
+    provider: "codex", model: "gpt-test", at, sessionKey: "s",
+    tokens: { input: 10_200, cacheRead: 400, cacheWrite: 20, output: 21, reasoning: 2 },
+  }], quota: [{
+    provider: "codex", source: "codex-session", windowId: "weekly", scope: null, at,
+    usedPercent: 23, resetAt: null, startAt: null, durationMs: null, epochId: null, semantics: "unknown",
+  }] });
+  const html = renderDurabilityHtml({ ...report, insights: null });
+  expect(html).toContain('href="#day-2026-11-27"');
+  expect(html).toContain('id="day-2026-11-27"');
+  expect(html).toContain("10,200");
+  expect(html).toContain("Quota snapshots");
+  expect(html).toContain("23.00%");
+});

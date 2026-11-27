@@ -126,9 +126,11 @@ export async function readLocalDurabilityInputs(options: {
   const results = await Promise.all(DURABILITY_PROVIDERS.map(async (provider) => {
     const coverage: DurabilityCoverage = { provider, filesScanned: 0, readFailures: 0, invalidLines: 0, mixedCodexFiles: 0 };
     const quota: DurabilityQuotaSample[] = [];
+    const directQuota = new Set<string>();
     const turns = new Map<string, DurabilityTurn>();
     for (const root of roots[provider]) {
       const files = await listFiles(root, provider, from.getTime(), coverage);
+      const archived = provider === "codex" && root !== roots.codex[0];
       for (const file of files) {
         const fileTurns = new Map<string, DurabilityTurn>();
         const cumulativeTurns = new Map<string, DurabilityTurn>();
@@ -136,6 +138,7 @@ export async function readLocalDurabilityInputs(options: {
         const session = hashOpaque(`${provider}:${file}`);
         const antiSession = basename(dirname(dirname(dirname(file))));
         let state = { ...emptyAgentUsageParserState(), sessionKey: session };
+        let sawCumulative = false;
         try {
           const result = await readAppendedJsonl(file, emptyJsonlCursor(), (value) => {
             const row = jsonObject(value);
@@ -148,7 +151,7 @@ export async function readLocalDurabilityInputs(options: {
               return;
             }
             const at = timestamp(row?.timestamp ?? jsonObject(row?.payload ?? row?.event)?.timestamp);
-            if (provider === "codex" && at && inRange(at) && root === roots.codex[0]) {
+            if (provider === "codex" && at && inRange(at)) {
               fileQuota.push(...readCodexQuotaSamples(value));
             }
             // Reject missing timestamps for usage. Metadata still establishes session and model context.
@@ -159,8 +162,10 @@ export async function readLocalDurabilityInputs(options: {
               ? readCodexValue(value, cumulative ? { ...state, sawUsageRecords: false } : state, now)
               : readClaudeValue(value, state, now);
             state = { ...parsed.state, sessionKey: parsed.state.sessionKey ?? session };
-            if (!at || at > toIso || (provider === "claude" && !inRange(at))) return;
-            if (inRange(at)) coverage.invalidLines += parsed.invalidRecords;
+            if (!at || at > toIso) return;
+            if (cumulative && parsed.records.length > 0) sawCumulative = true;
+            if (!inRange(at)) return;
+            coverage.invalidLines += parsed.invalidRecords;
             for (const record of parsed.records) {
               const target = cumulative ? cumulativeTurns : fileTurns;
               target.set(record.id, { provider, at, model: record.model, tokens: record.tokens, sessionKey: state.sessionKey });
@@ -172,15 +177,16 @@ export async function readLocalDurabilityInputs(options: {
             continue;
           }
           coverage.filesScanned += 1;
-          // Cumulative and exact entries can represent the same response in either order.
-          // Prefer one representation for a mixed file and expose the uncertainty.
-          const hasCumulative = [...cumulativeTurns.values()].some((turn) => inRange(turn.at));
-          const hasDetailed = [...fileTurns.values()].some((turn) => inRange(turn.at));
-          if (hasCumulative && hasDetailed) coverage.mixedCodexFiles += 1;
-          for (const [id, turn] of (hasCumulative ? cumulativeTurns : fileTurns)) {
-            if (inRange(turn.at)) turns.set(id, turn);
+          // Choose one counter format for the file, including evidence before the lookback.
+          // Exact and cumulative entries may describe the same response.
+          if (sawCumulative && fileTurns.size > 0) coverage.mixedCodexFiles += 1;
+          for (const [id, turn] of (sawCumulative ? cumulativeTurns : fileTurns)) turns.set(id, turn);
+          for (const sample of fileQuota) {
+            const key = JSON.stringify([sample.at, sample.windowId, sample.durationMs, sample.resetAt, sample.usedPercent]);
+            if (directQuota.has(key)) continue;
+            if (!archived) directQuota.add(key);
+            quota.push(archived ? { ...sample, source: "codex-archive", unverifiedScope: true } : sample);
           }
-          quota.push(...fileQuota);
         } catch {
           coverage.readFailures += 1;
         }

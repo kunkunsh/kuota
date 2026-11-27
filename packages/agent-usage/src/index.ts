@@ -15,3 +15,4 @@ export type { AgentOpenCodeSqliteErrorCode } from "./readers/sqlite.js";
 export type { AgentUsageLineResult, AgentUsageTurnTransition } from "./readers/common.js";
 export * from "./store.js";
 export * from "./durability-inputs.js";
+export * from "./session-storage.js";

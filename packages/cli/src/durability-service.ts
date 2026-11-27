@@ -4,20 +4,19 @@ import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readLocalDurabilityInputs } from "@kuota/agent-usage";
-import { buildDurabilityReport, decodeDurabilityInsights, quotaSampleFromHistory } from "@kuota/core";
+import { buildDurabilityReport, decodeDurabilityInsights, durabilityRangeStart, quotaSampleFromHistory, type DurabilityRange } from "@kuota/core";
 import { defaultHistoryDirectory } from "@kuota/history";
 import { queryHistory } from "./history-service.js";
 
-const DAY = 86_400_000;
 const MAX_INSIGHTS_BYTES = 256 * 1024;
 
-export async function loadDurability(days: number, options: {
+export async function loadDurability(days: DurabilityRange, options: {
   directory?: string;
   homeDirectory?: string;
   now?: Date;
 } = {}) {
   const now = options.now ?? new Date();
-  const from = new Date(now.getTime() - days * DAY);
+  const from = durabilityRangeStart(days, now);
   const directory = options.directory ?? defaultHistoryDirectory();
   const [local, history, device] = await Promise.all([
     readLocalDurabilityInputs({ homeDirectory: options.homeDirectory ?? homedir(), from, now }),

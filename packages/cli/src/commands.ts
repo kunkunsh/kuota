@@ -18,6 +18,7 @@ import {
   type WeightMode,
 } from "@kuota/core";
 import type { AgentUsageService } from "@kuota/agent-usage";
+import { storageCommand } from "./storage-command.js";
 import { durabilityCommands } from "./durability-commands.js";
 import { agentUsageCommands } from "./agent-usage-commands.js";
 import { historyCommands, type CliRuntime } from "./history-commands.js";
@@ -410,6 +411,7 @@ export async function runCli(
       ...historyCommands(output, providers, runtime, (code) => {
         exitCode = code;
       }),
+      storageCommand(output),
       ...durabilityCommands(output, runtime, (code) => { exitCode = code; }),
       ...agentUsageCommands(output, agentUsageService, (code) => {
         exitCode = code;

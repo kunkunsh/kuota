@@ -86,3 +86,15 @@ test("keeps independent quota measurements when the session log is flat", () => 
   });
   expect(report.windows.find((window) => window.source === "journal")?.deltaPoints).toBe(10);
 });
+
+test("supports 90 days and all available history without a 30-day cutoff", () => {
+  const oldAt = "2026-07-01T05:00:00.000Z";
+  const input = { now: new Date(iso(19)), quota: [], turns: [
+    { ...turn(1, "gemini-old", 15), at: oldAt },
+    { ...turn(1, "gemini-recent", 25), at: "2026-10-01T05:00:00.000Z" },
+  ] };
+  expect(buildDurabilityReport({ ...input, days: 90 }).totals.input).toBe(25);
+  const all = buildDurabilityReport({ ...input, days: "all" });
+  expect(all.totals.input).toBe(40);
+  expect(all.from).toBe(oldAt);
+});

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Command, Options } from "@effect/cli";
 import { Effect, Option } from "effect";
-import { durabilityLocalDate, normalizeDurabilityDays, type DurabilityReportWithInsights } from "@kuota/core";
+import { durabilityLocalDate, normalizeDurabilityDays, type DurabilityRange, type DurabilityReportWithInsights } from "@kuota/core";
 import { renderDurabilityHtml } from "./durability-html.js";
 import { defaultInsightsPath, loadDurability, loadDurabilityInsights } from "./durability-service.js";
 import type { CliOutput } from "./commands.js";
@@ -136,12 +136,12 @@ export async function saveDurabilityReport(report: DurabilityReportWithInsights,
 }
 
 export function durabilityCommands(output: CliOutput, runtime: CliRuntime, setExit: (code: number) => void) {
-  const days = Options.withDefault(Options.integer("days"), 7);
-  const load = (count: number) => loadDurability(count, { directory: runtime.directory, now: runtime.now?.() });
+  const days = Options.withDefault(Options.text("days"), "7");
+  const load = (count: DurabilityRange) => loadDurability(count, { directory: runtime.directory, now: runtime.now?.() });
   const fail = (code: string, json = false) => {
     setExit(code === "INVALID_DAYS" ? 2 : 1);
     if (json) output.writeStdout(JSON.stringify({ schemaVersion: 1, errors: [{ code }] }));
-    else output.writeStderr(code === "INVALID_DAYS" ? "--days must be an integer from 1 to 30." : "Unable to write the durability report files.");
+    else output.writeStderr(code === "INVALID_DAYS" ? "--days must be an integer from 1 to 90 or all." : "Unable to write the durability report files.");
   };
   const durability = Command.make("durability", { days, json: Options.boolean("json") }, (options) =>
     Effect.promise(async () => {
@@ -151,7 +151,7 @@ export function durabilityCommands(output: CliOutput, runtime: CliRuntime, setEx
       if (options.json) return output.writeStdout(JSON.stringify(report));
       const tokens = new Intl.NumberFormat("en-US");
       output.writeStdout([
-        `Durability · last ${count} days · ${tokens.format(report.events)} local usage records`,
+        `Durability · ${count === "all" ? "all available history" : `last ${count} days`} · ${tokens.format(report.events)} local usage records`,
         `${tokens.format(report.totals.input)} input · ${tokens.format(report.totals.cacheRead)} cache read · ${tokens.format(report.totals.output)} output`,
         ...report.windows.map((window) => `${window.provider} ${window.windowId} · ${window.usedPercent.toFixed(2)}% used · ${window.deltaPoints?.toFixed(2) ?? "—"} pp movement · ${window.confidence} confidence`),
         report.multiMachineCaveat,

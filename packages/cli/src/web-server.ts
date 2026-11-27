@@ -6,11 +6,12 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { Effect } from "effect";
-import { createAgentUsageService, type AgentUsageService } from "@kuota/agent-usage";
+import { createAgentUsageService, readSessionStorage, type AgentUsageService } from "@kuota/agent-usage";
 import {
   aggregateQuota,
   createDefaultPortfolio,
   normalizeDurabilityDays,
+  type DurabilityRange,
   type QuotaHorizon,
   type WeightMode,
 } from "@kuota/core";
@@ -127,6 +128,12 @@ function hasTrustedOrigin(req: IncomingMessage): boolean {
   }
 }
 
+function isLocalApiRequest(req: IncomingMessage, url: URL): boolean {
+  return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") &&
+    ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname) &&
+    req.headers["sec-fetch-site"] !== "cross-site";
+}
+
 export async function createWebServer(
   output: CliOutput = {
     writeStdout: (m) => process.stdout.write(`${m}\n`),
@@ -142,16 +149,36 @@ export async function createWebServer(
   const webDir = await findWebDir();
   let cachedEnvelope: { data: string; expiresAt: number } | null = null;
 
-  const durabilityCache = new Map<number, { expiresAt: number; result: ReturnType<typeof loadDurability> }>();
-  const cachedDurability = (days: number) => {
+  const durabilityCache = new Map<DurabilityRange, { expiresAt: number; result: ReturnType<typeof loadDurability> }>();
+  const cachedDurability = (days: DurabilityRange) => {
+    for (const [key, entry] of durabilityCache) {
+      if (entry.expiresAt <= Date.now()) durabilityCache.delete(key);
+    }
     const previous = durabilityCache.get(days);
     if (previous && previous.expiresAt > Date.now()) return previous.result;
+    if ([...durabilityCache.values()].filter((entry) => entry.expiresAt === Infinity).length >= 2) {
+      return Promise.reject(new Error("Usage history scan already in progress"));
+    }
+    while (durabilityCache.size >= 4) {
+      const oldest = [...durabilityCache].find(([, entry]) => entry.expiresAt !== Infinity);
+      if (!oldest) break;
+      durabilityCache.delete(oldest[0]);
+    }
     const entry = { expiresAt: Infinity, result: loadDurability(days) };
     durabilityCache.set(days, entry);
     void entry.result.then(() => {
       entry.expiresAt = Date.now() + 60_000;
     }, () => { if (durabilityCache.get(days) === entry) durabilityCache.delete(days); });
     return entry.result;
+  };
+
+  let storageCache: { expiresAt: number; result: ReturnType<typeof readSessionStorage> } | undefined;
+  const cachedStorage = () => {
+    if (storageCache && storageCache.expiresAt > Date.now()) return storageCache.result;
+    const scan = { expiresAt: Infinity, result: readSessionStorage() };
+    storageCache = scan;
+    void scan.result.then(() => { scan.expiresAt = Date.now() + 60_000; }, () => { storageCache = undefined; });
+    return scan.result;
   };
 
   const canReadDurability = () => reportEnabled || readConfigSync().agentUsageEnabled === true;
@@ -179,14 +206,36 @@ export async function createWebServer(
       return;
     }
 
+    if (pathname === "/api/storage") {
+      const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+      if (!isLocalApiRequest(req, url)) {
+        res.writeHead(403, headers);
+        res.end(JSON.stringify({ error: { code: "LOCAL_REQUEST_REQUIRED" } }));
+        return;
+      }
+      if (req.method !== "GET") {
+        res.writeHead(405, { ...headers, Allow: "GET, OPTIONS" });
+        res.end(JSON.stringify({ error: { code: "METHOD_NOT_ALLOWED" } }));
+        return;
+      }
+      try {
+        const result = JSON.stringify(await cachedStorage());
+        res.writeHead(200, headers);
+        res.end(result);
+      } catch {
+        res.writeHead(503, headers);
+        res.end(JSON.stringify({ error: { code: "STORAGE_UNAVAILABLE" } }));
+      }
+      return;
+    }
+
     if (pathname === "/api/durability") {
       const json = { "Content-Type": "application/json", "Cache-Control": "no-store" };
       const reject = (status: number, code: string, extra = {}) => {
         res.writeHead(status, { ...json, ...extra });
         res.end(JSON.stringify({ error: { code } }));
       };
-      if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") ||
-          !["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)) {
+      if (!isLocalApiRequest(req, url)) {
         reject(403, "LOCAL_REQUEST_REQUIRED");
         return;
       }

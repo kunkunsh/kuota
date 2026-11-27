@@ -4,6 +4,7 @@ import type { QuotaHistoryEventV1, WindowSemantics } from "./history/schema.js";
 import { windowPace } from "./metrics/pace.js";
 
 const DAY = 86_400_000;
+const EARLIEST_DATE = "0000-01-01T00:00:00.000Z";
 const HOUR = 3_600_000;
 const CODEX_RESET_JITTER_MS = 20_000;
 export const DURABILITY_PROVIDERS = ["codex", "claude", "antigravity"] as const;
@@ -21,7 +22,7 @@ export interface DurabilityTurn {
 
 export interface DurabilityQuotaSample {
   provider: DurabilityProvider;
-  source: "journal" | "codex-session";
+  source: "journal" | "codex-session" | "codex-archive";
   windowId: string;
   scope: string | null;
   /** Journal adapter identity used only to keep measurements separate. */
@@ -41,11 +42,18 @@ export interface DurabilityQuotaSample {
 export const MULTI_MACHINE_CAVEAT =
   "Token counters come from this machine. Account quota can include other machines, clients and accounts. Implied capacity reflects the observed mix and is not a provider limit or a dollar ROI.";
 
-export function normalizeDurabilityDays(value: string | number | null): number | null {
+export type DurabilityRange = number | "all";
+
+export function normalizeDurabilityDays(value: string | number | null): DurabilityRange | null {
   if (value === null) return 7;
+  if (value === "all") return value;
   if (typeof value === "string" && !/^\d+$/.test(value)) return null;
   const days = Number(value);
-  return Number.isSafeInteger(days) && days >= 1 && days <= 30 ? days : null;
+  return Number.isSafeInteger(days) && days >= 1 && days <= 90 ? days : null;
+}
+
+export function durabilityRangeStart(days: DurabilityRange, now: Date): Date {
+  return days === "all" ? new Date(EARLIEST_DATE) : new Date(now.getTime() - days * DAY);
 }
 
 export function quotaSampleFromHistory(
@@ -176,6 +184,17 @@ interface QuotaSeries {
   ambiguousOverlap: boolean;
 }
 
+function afterTimestamp(turns: readonly DurabilityTurn[], at: string): number {
+  let lower = 0;
+  let upper = turns.length;
+  while (lower < upper) {
+    const middle = Math.floor((lower + upper) / 2);
+    if (turns[middle]!.at <= at) lower = middle + 1;
+    else upper = middle;
+  }
+  return lower;
+}
+
 function windowSummary({ samples, ambiguousOverlap }: QuotaSeries, turns: readonly DurabilityTurn[]) {
   const first = samples[0]!;
   const tail = samples.at(-1)!;
@@ -202,9 +221,8 @@ function windowSummary({ samples, ambiguousOverlap }: QuotaSeries, turns: readon
   const observation = latest ?? tail;
   const hours = baseline && latest ? (Date.parse(latest.at) - Date.parse(baseline.at)) / HOUR : 0;
   const deltaPoints = hours > 0 && latest && baseline ? latest.usedPercent - baseline.usedPercent : null;
-  const paired = ambiguousOverlap || deltaPoints === null || !baseline || !latest ? [] : turns.filter(
-    (turn) => turn.at > baseline.at && turn.at <= latest.at && poolMatches(first, turn),
-  );
+  const paired = ambiguousOverlap || deltaPoints === null || !baseline || !latest ? [] : turns.slice(afterTimestamp(turns, baseline.at), afterTimestamp(turns, latest.at))
+    .filter((turn) => poolMatches(first, turn));
   const { totals, models } = rollup(paired);
   const tokensPer1Pct = deltaPoints !== null && deltaPoints > 0 && paired.length > 0
     ? scale(totals, 1 / deltaPoints) : null;
@@ -212,7 +230,8 @@ function windowSummary({ samples, ambiguousOverlap }: QuotaSeries, turns: readon
   const confidence: DurabilityConfidence = tokensPer1Pct === null ? "none"
     : new Set(timeline.map((point) => point.usedPercent)).size >= 3 && deltaPoints !== null && deltaPoints >= 5 && ignoredRegressions === 0 &&
         first.provider !== "codex" ? "moderate" : "low";
-  const pace = epochContains(observation, Date.parse(observation.at)) && durationMs !== null
+  const pace = observation.source !== "codex-archive" &&
+    epochContains(observation, Date.parse(observation.at)) && durationMs !== null
     ? windowPace({
         windowId: observation.windowId, resetAt: observation.resetAt,
         cadence: "other", usedPercent: observation.usedPercent,
@@ -248,7 +267,7 @@ function groupQuotaSeries(quota: readonly DurabilityQuotaSample[]): QuotaSeries[
   for (const sample of quota) {
     const key = JSON.stringify([
       sample.provider, canonicalPool(sample), sample.source, sample.seriesKey, sample.scope,
-      sample.semantics, sample.durationMs, sample.source === "codex-session" && sample.resetAt
+      sample.semantics, sample.durationMs, sample.source !== "journal" && sample.resetAt
         ? "reset-timeline" : sample.resetAt ?? sample.epochId,
     ]);
     const group = groups.get(key) ?? [];
@@ -314,7 +333,7 @@ export const durabilityLocalDate = (date: Date) => [
 ].join("-");
 
 export function buildDurabilityReport(input: {
-  days: number;
+  days: DurabilityRange;
   now: Date;
   turns: readonly DurabilityTurn[];
   quota: readonly DurabilityQuotaSample[];
@@ -323,10 +342,15 @@ export function buildDurabilityReport(input: {
 }) {
   const { days, now } = input;
   const generatedAt = now.toISOString();
-  const from = new Date(now.getTime() - days * DAY).toISOString();
-  const within = (at: string) => at >= from && at <= generatedAt;
-  const turns = input.turns.filter(({ at }) => within(at));
-  const series = groupQuotaSeries(input.quota.filter(({ at }) => within(at)));
+  const rangeStart = durabilityRangeStart(days, now).toISOString();
+  const within = (at: string) => at >= rangeStart && at <= generatedAt;
+  const turns = input.turns.filter(({ at }) => within(at)).sort((a, b) => a.at.localeCompare(b.at));
+  const quota = input.quota.filter(({ at }) => within(at));
+  const series = groupQuotaSeries(quota);
+  const firstTurn = turns[0]?.at ?? generatedAt;
+  const from = days === "all"
+    ? quota.reduce((earliest, sample) => sample.at < earliest ? sample.at : earliest, firstTurn)
+    : rangeStart;
   const windows = series.map((series) => windowSummary(series, turns))
     .sort((a, b) => Number(b.tokensPer1Pct !== null) - Number(a.tokensPer1Pct !== null) ||
       b.lastAt.localeCompare(a.lastAt));
