@@ -42,6 +42,16 @@ Open **Session storage** under **Durability & ROI**, or read `GET /api/storage` 
 - `burnRatePctPerHour` is percentage points per hour over the observed interval. A positive `whitePaceDeltaPoints` is ahead of linear time pace at that observation.
 - Other machines, clients, and accounts can contribute to the quota meter. Call out low confidence and missing Claude snapshots rather than converting them into zero usage. Keep raw logs and credentials local.
 
+## Compare resets and capability
+
+Open **Quota resets**, **Capability comparison**, or **Data sources** in the report. The offline HTML has the same plots and comparison as the Web App. Choose 7, 30, 90 days, or all history in the Web App to see earlier reset cycles.
+
+- `resetTimelines` contains the observed remaining percentages and resets by provider, window, and source. For fixed windows, markers use the recorded reset boundary and the modeled 100% return. Claude Desktop markers show the first observed drop, so the actual reset can precede its marker. Partial markers retain the measured remaining percentage. A matching Claude Code notice is corroboration. Rate-limit notices alone do not create observations.
+- Claude capacity uses the observed zero sample of a clean weekly epoch. Antigravity `fullEpoch` uses an inferred zero at the recorded reset time minus seven days. Its `observedInterval` uses actual observed quota movement. A full-epoch estimate requires the lookback to cover the start. Claude Code model counters use the maximum streamed counters per request and message across project and subagent transcripts.
+- Antigravity Gemini models contribute only to the Gemini pool. Claude models contribute only to the Claude/GPT pool. Other families in that pool are excluded from this token attribution.
+- `capabilityCatalog` identifies the owner-supplied v1 weights. `capability` compares raw uncached input and output, known Tier S+A tokens, and weighted Sol-equivalent tokens across mapped tiers. Unmapped models remain in raw totals. These weights do not measure provider quota or API spend. The Hydrogen Coding 52 and Sol 50 figures are owner-supplied reference scores.
+- `sources` lists the configured local paths, parser methods, accepted sample counts, and latest observation times. Distinct local sources may overlap. Inspect source and account scope before interpreting quota movement across machines.
+
 ## Optional AI pricing and verdict
 
 Use current official API pricing and subscription pages when asked to add cost analysis. Quote USD per million tokens, source each row with its official HTTPS URL, and record the research timestamp. If a subscription-only model has no official API equivalent, omit it or disclose the proxy model and what share of usage it covers. Unknown prices are null where allowed. Do not invent a price or apply uncached rates to cache hits silently.

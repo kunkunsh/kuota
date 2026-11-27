@@ -14,3 +14,5 @@ export * from "./agent-usage.js";
 export * from "./durability.js";
 export * from "./durability-insights.js";
 export * from "./session-storage.js";
+export * from "./capability.js";
+export * from "./quota-epochs.js";

@@ -2,13 +2,44 @@
 import { constants } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative, isAbsolute, sep } from "node:path";
 import { readLocalDurabilityInputs } from "@kuota/agent-usage";
-import { buildDurabilityReport, decodeDurabilityInsights, durabilityRangeStart, quotaSampleFromHistory, type DurabilityRange } from "@kuota/core";
+import { buildDurabilityReport, claudeDesktopQuota, decodeDurabilityInsights, durabilityRangeStart, quotaSampleFromHistory, type DurabilityRange, type DurabilitySource } from "@kuota/core";
 import { defaultHistoryDirectory } from "@kuota/history";
 import { queryHistory } from "./history-service.js";
 
 const MAX_INSIGHTS_BYTES = 256 * 1024;
+const MAX_CLAUDE_HISTORY_BYTES = 16 * 1024 * 1024;
+
+async function readBoundedJson(path: string, maxBytes: number): Promise<unknown> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > maxBytes) throw new Error("Invalid local JSON file");
+    const buffer = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset !== stat.size) throw new Error("Local JSON changed while reading");
+    const value: unknown = JSON.parse(buffer.toString("utf8", 0, offset));
+    return value;
+  } finally {
+    await file.close();
+  }
+}
+
+function latestAt(samples: readonly { at: string }[]) {
+  return samples.reduce<string | null>((latest, row) => latest === null || row.at > latest ? row.at : latest, null);
+}
+
+function sourceDisplayPath(path: string, home: string): string {
+  const pathFromHome = relative(home, path);
+  return pathFromHome !== ".." && !pathFromHome.startsWith(`..${sep}`) && !isAbsolute(pathFromHome)
+    ? `~/${pathFromHome}` : path;
+}
 
 export async function loadDurability(days: DurabilityRange, options: {
   directory?: string;
@@ -18,23 +49,54 @@ export async function loadDurability(days: DurabilityRange, options: {
   const now = options.now ?? new Date();
   const from = durabilityRangeStart(days, now);
   const directory = options.directory ?? defaultHistoryDirectory();
-  const [local, history, device] = await Promise.all([
-    readLocalDurabilityInputs({ homeDirectory: options.homeDirectory ?? homedir(), from, now }),
+  const home = options.homeDirectory ?? homedir();
+  const desktopPath = join(home, "Library", "Application Support", "Claude", "plan-usage-history.json");
+  const [local, history, device, desktop] = await Promise.all([
+    readLocalDurabilityInputs({ homeDirectory: home, from, now }),
     queryHistory({ directory, from: from.toISOString(), to: now.toISOString() }),
     readFile(join(directory, "device-id"), "utf8").catch(() => ""),
+    readBoundedJson(desktopPath, MAX_CLAUDE_HISTORY_BYTES).then(
+      (data) => ({ data, readFailures: 0, filesScanned: 1 }),
+      (error: NodeJS.ErrnoException) => ({ data: null, readFailures: error.code === "ENOENT" ? 0 : 1, filesScanned: 0 }),
+    ),
   ]);
   const localDevice = device.trim();
+  const alternateClaude = Boolean(process.env.CLAUDE_CONFIG_DIR?.trim() || process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim());
+  const desktopSamples = claudeDesktopQuota(desktop.data, alternateClaude ? [] : local.resetNotices, alternateClaude)
+    .filter((sample) => sample.at <= now.toISOString());
+  const fromIso = from.toISOString();
+  const desktopInRange = desktopSamples.filter((sample) => sample.at >= fromIso);
+  const desktopObservations = new Set(desktopInRange.map((sample) =>
+    JSON.stringify([sample.windowId, sample.at, sample.usedPercent])));
+  const journalSamples: typeof local.quota = [];
   for (const event of history.events) {
+    if (event.provider === "claude" && localDevice !== "" && event.deviceId === localDevice &&
+        event.accountScope === null && ["claude-desktop-history", "claude-local-storage"].includes(event.source) &&
+        desktopObservations.has(JSON.stringify([event.windowId, new Date(event.observedAt).toISOString(), event.usedPercent]))) continue;
     // Alternate transcript roots cannot establish the identity of the default journal account.
     const unverifiedScope = !/^[a-f0-9-]{36}$/i.test(localDevice) ||
       (event.provider === "claude" && Boolean(process.env.CLAUDE_CONFIG_DIR?.trim() || process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim())) ||
       (event.provider === "codex" && Boolean(process.env.CODEX_HOME?.trim()));
     const sample = quotaSampleFromHistory(event, localDevice || undefined, unverifiedScope);
-    if (sample) local.quota.push(sample);
+    if (sample) journalSamples.push(sample);
+  }
+  const sources: DurabilitySource[] = [...local.sources, {
+    provider: "claude", kind: "quota", path: desktopPath,
+    method: "Desktop samples (weekly, five-hour and extra usage), split at observed drops",
+    sampleCount: desktopInRange.length, latestObservationAt: latestAt(desktopSamples),
+    filesScanned: desktop.filesScanned, readFailures: desktop.readFailures,
+  }];
+  for (const provider of ["codex", "claude", "antigravity"] as const) {
+    const rows = journalSamples.filter((sample) => sample.provider === provider);
+    sources.push({ provider, kind: "quota", path: join(directory, "events-*.jsonl"),
+      method: "Validated quota journal snapshots and recorded window boundaries",
+      sampleCount: rows.length, latestObservationAt: latestAt(rows) });
   }
   return buildDurabilityReport({
-    days, now, turns: local.turns, quota: local.quota,
+    days, now, turns: local.turns, quota: [...local.quota, ...journalSamples, ...desktopInRange],
     coverage: local.coverage, invalidHistoryLines: history.invalidLines,
+    sources: sources.map((row) => ({ ...row, path: sourceDisplayPath(row.path, home) })),
+    resetNotices: local.resetNotices,
   });
 }
 
@@ -44,18 +106,8 @@ export function defaultInsightsPath(directory = defaultHistoryDirectory()): stri
 
 export async function loadDurabilityInsights(path: string) {
   try {
-    const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
-    try {
-      const stat = await file.stat();
-      if (!stat.isFile() || stat.size > MAX_INSIGHTS_BYTES) return { insights: null, state: "invalid" as const };
-      const buffer = Buffer.alloc(stat.size + 1);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length);
-      if (bytesRead !== stat.size) return { insights: null, state: "invalid" as const };
-      const insights = decodeDurabilityInsights(JSON.parse(buffer.toString("utf8", 0, bytesRead)));
-      return { insights, state: insights ? "loaded" as const : "invalid" as const };
-    } finally {
-      await file.close();
-    }
+    const insights = decodeDurabilityInsights(await readBoundedJson(path, MAX_INSIGHTS_BYTES));
+    return { insights, state: insights ? "loaded" as const : "invalid" as const };
   } catch (error) {
     const missing = typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
     return { insights: null, state: missing ? "missing" as const : "invalid" as const };

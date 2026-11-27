@@ -1,6 +1,8 @@
 // Correlates local token counters and quota observations without accessing the host.
 import type { AgentTokens } from "./agent-usage.js";
 import type { QuotaHistoryEventV1, WindowSemantics } from "./history/schema.js";
+import { CAPABILITY_CATALOG, compareCapability, modelCapability } from "./capability.js";
+import type { ClaudeResetNotice, ResetBoundary } from "./quota-epochs.js";
 import { windowPace } from "./metrics/pace.js";
 
 const DAY = 86_400_000;
@@ -22,7 +24,7 @@ export interface DurabilityTurn {
 
 export interface DurabilityQuotaSample {
   provider: DurabilityProvider;
-  source: "journal" | "codex-session" | "codex-archive";
+  source: "journal" | "codex-session" | "codex-archive" | "claude-desktop";
   windowId: string;
   scope: string | null;
   /** Journal adapter identity used only to keep measurements separate. */
@@ -36,6 +38,8 @@ export interface DurabilityQuotaSample {
   startAt: string | null;
   epochId: string | null;
   durationMs: number | null;
+  boundary?: ResetBoundary;
+  epochBoundary?: ResetBoundary;
   semantics: WindowSemantics;
 }
 
@@ -109,6 +113,17 @@ function uncachedWork(tokens: AgentTokens): number {
   return tokens.input + tokens.cacheWrite + tokens.output;
 }
 
+export interface DurabilitySource {
+  provider: DurabilityProvider;
+  kind: "tokens" | "quota" | "reset-notices";
+  path: string;
+  method: string;
+  sampleCount: number;
+  latestObservationAt: string | null;
+  filesScanned?: number;
+  readFailures?: number;
+}
+
 interface DurabilityModel {
   provider: DurabilityProvider;
   model: string;
@@ -123,6 +138,8 @@ interface DurabilityModel {
   output: number;
   reasoning: number;
   modelMixShare: number;
+  capabilityTier: "S" | "A" | "B" | null;
+  solWeight: number | null;
 }
 
 function rollup(turns: readonly DurabilityTurn[]) {
@@ -149,6 +166,7 @@ function rollup(turns: readonly DurabilityTurn[]) {
     input: row.tokens.input + row.tokens.cacheRead + row.tokens.cacheWrite,
     uncachedInput: row.tokens.input, cacheRead: row.tokens.cacheRead, cacheCreate: row.tokens.cacheWrite,
     output: row.tokens.output, reasoning: row.tokens.reasoning,
+    capabilityTier: modelCapability(row.model)?.tier ?? null, solWeight: modelCapability(row.model)?.weight ?? null,
     modelMixShare: work === 0 ? 0 : uncachedWork(row.tokens) / work,
   })).sort((a, b) => b.modelMixShare - a.modelMixShare || a.model.localeCompare(b.model));
   return { totals, models, turns: turns.length, sessions: sessions.size };
@@ -163,7 +181,7 @@ function poolMatches(sample: DurabilityQuotaSample, turn: DurabilityTurn): boole
   const model = turn.model.toLowerCase();
   if (sample.provider === "antigravity") {
     if (sample.windowId.startsWith("gemini.")) return /^gemini[-.]/.test(model);
-    if (sample.windowId.startsWith("claude-gpt.")) return /^(claude|gpt)[-.]|^o[1-9](?:-|$)/.test(model);
+    if (sample.windowId.startsWith("claude-gpt.")) return /^claude[-.]/.test(model);
     return false;
   }
   if (["session", "session.5h", "five_hour", "5h", "weekly.all"].includes(sample.windowId)) return true;
@@ -172,6 +190,10 @@ function poolMatches(sample: DurabilityQuotaSample, turn: DurabilityTurn): boole
 }
 
 function epochContains(sample: DurabilityQuotaSample, at: number): boolean {
+  if (sample.source === "claude-desktop") {
+    const start = sample.startAt ? Date.parse(sample.startAt) : NaN;
+    return sample.durationMs !== null && at >= start && at < start + sample.durationMs;
+  }
   if (!sample.resetAt || sample.semantics === "unknown" || sample.semantics === "rolling") return false;
   const reset = Date.parse(sample.resetAt);
   const start = sample.startAt ? Date.parse(sample.startAt)
@@ -182,6 +204,7 @@ function epochContains(sample: DurabilityQuotaSample, at: number): boolean {
 interface QuotaSeries {
   samples: DurabilityQuotaSample[];
   ambiguousOverlap: boolean;
+  ambiguousFullEpoch: boolean;
 }
 
 function afterTimestamp(turns: readonly DurabilityTurn[], at: string): number {
@@ -195,7 +218,7 @@ function afterTimestamp(turns: readonly DurabilityTurn[], at: string): number {
   return lower;
 }
 
-function windowSummary({ samples, ambiguousOverlap }: QuotaSeries, turns: readonly DurabilityTurn[]) {
+function windowSummary({ samples, ambiguousOverlap, ambiguousFullEpoch }: QuotaSeries, turns: readonly DurabilityTurn[], from: string) {
   const first = samples[0]!;
   const tail = samples.at(-1)!;
   const comparable = samples.filter((sample) => epochContains(sample, Date.parse(sample.at)));
@@ -230,6 +253,30 @@ function windowSummary({ samples, ambiguousOverlap }: QuotaSeries, turns: readon
   const confidence: DurabilityConfidence = tokensPer1Pct === null ? "none"
     : new Set(timeline.map((point) => point.usedPercent)).size >= 3 && deltaPoints !== null && deltaPoints >= 5 && ignoredRegressions === 0 &&
         first.provider !== "codex" ? "moderate" : "low";
+  const epochStart = observation.provider === "antigravity" && durationMs === 7 * DAY &&
+    ["gemini.weekly", "claude-gpt.weekly"].includes(observation.windowId) &&
+    observation.semantics === "fixed" && observation.resetAt
+      ? new Date(Date.parse(observation.resetAt) - durationMs).toISOString()
+      : observation.source === "claude-desktop" && observation.epochBoundary?.kind === "standard"
+        ? observation.startAt : null;
+  const fullTurns = epochStart && epochStart >= from && durationMs === 7 * DAY && latest &&
+    latest.at > epochStart && latest.usedPercent > 0 && !ambiguousOverlap && !ambiguousFullEpoch &&
+    (observation.source !== "claude-desktop" || Date.parse(latest.at) - Date.parse(epochStart) <= 7 * DAY)
+    ? turns.slice(afterTimestamp(turns, epochStart), afterTimestamp(turns, latest.at))
+        .filter((turn) => poolMatches(observation, turn))
+    : [];
+  const full = rollup(fullTurns);
+  const fullEpoch = fullTurns.length && latest && epochStart ? {
+    startAt: epochStart,
+    lastAt: latest.at,
+    usedPercent: latest.usedPercent,
+    basis: observation.provider === "antigravity" ? "inferred-fixed-window-zero" as const : "observed-zero-sample" as const,
+    confidence: "low" as const,
+    pairedEvents: fullTurns.length,
+    totals: full.totals,
+    projectedWeeklyTokens: scale(full.totals, 100 / latest.usedPercent),
+    capability: compareCapability(full.models, 100 / latest.usedPercent),
+  } : null;
   const pace = observation.source !== "codex-archive" &&
     epochContains(observation, Date.parse(observation.at)) && durationMs !== null
     ? windowPace({
@@ -241,13 +288,20 @@ function windowSummary({ samples, ambiguousOverlap }: QuotaSeries, turns: readon
     : null;
   return {
     provider: first.provider, windowId: first.windowId, source: first.source,
-    scopedAccount: first.scope !== null, unverifiedScope: first.unverifiedScope === true, foreignDevice: first.foreignDevice === true, ambiguousOverlap, resetAt: observation.resetAt, durationMs,
+    scopedAccount: first.scope !== null, unverifiedScope: first.unverifiedScope === true, foreignDevice: first.foreignDevice === true, ambiguousOverlap, ambiguousFullEpoch, resetAt: observation.resetAt, durationMs,
     firstAt: baseline?.at ?? first.at, lastAt: observation.at,
     firstUsedPercent: baseline?.usedPercent ?? first.usedPercent, usedPercent: observation.usedPercent,
     sampleCount: samples.length, ignoredRegressions, deltaPoints, burnRatePctPerHour: deltaPoints === null ? null : deltaPoints / hours,
     whitePaceDeltaPoints: pace?.deltaPoints ?? null,
     confidence, totals, models, pairedEvents: paired.length, tokensPer1Pct,
     projectedWeeklyTokens: durationMs === 7 * DAY && tokensPer1Pct ? scale(tokensPer1Pct, 100) : null,
+    observedInterval: {
+      from: baseline?.at ?? first.at, to: observation.at, pairedEvents: paired.length,
+      capability: compareCapability(models),
+      weeklyCapacityCapability: durationMs === 7 * DAY && tokensPer1Pct !== null && deltaPoints !== null
+        ? compareCapability(models, 100 / deltaPoints) : null,
+    },
+    fullEpoch,
     timeline: timeline.length ? timeline : samples.map(({ at, usedPercent }) => ({ at, usedPercent })),
   };
 }
@@ -267,7 +321,7 @@ function groupQuotaSeries(quota: readonly DurabilityQuotaSample[]): QuotaSeries[
   for (const sample of quota) {
     const key = JSON.stringify([
       sample.provider, canonicalPool(sample), sample.source, sample.seriesKey, sample.scope,
-      sample.semantics, sample.durationMs, sample.source !== "journal" && sample.resetAt
+      sample.semantics, sample.durationMs, sample.provider === "codex" && sample.source !== "journal" && sample.resetAt
         ? "reset-timeline" : sample.resetAt ?? sample.epochId,
     ]);
     const group = groups.get(key) ?? [];
@@ -293,8 +347,13 @@ function groupQuotaSeries(quota: readonly DurabilityQuotaSample[]): QuotaSeries[
       const lastIncrease = first && valid.reduce<DurabilityQuotaSample | undefined>(
         (previous, sample) => sample.usedPercent > first.usedPercent ? sample : previous, undefined,
       );
+      const latest = valid.at(-1);
+      const fullRange = latest?.provider === "antigravity" && latest.resetAt && latest.durationMs === 7 * DAY
+        ? { from: new Date(Date.parse(latest.resetAt) - latest.durationMs).toISOString(), to: latest.at }
+        : latest?.source === "claude-desktop" && latest.startAt && latest.epochBoundary?.kind === "standard"
+          ? { from: latest.startAt, to: latest.at } : null;
       return [{
-        samples: points, representative, anchor,
+        samples: points, representative, anchor, fullRange,
         movingRange: first && lastIncrease ? { from: first.at, to: lastIncrease.at } : null,
       }];
     });
@@ -306,17 +365,22 @@ function groupQuotaSeries(quota: readonly DurabilityQuotaSample[]): QuotaSeries[
     !native.some((entry) => canonicalPool(entry.representative) === canonicalPool(representative) &&
       Math.abs(entry.anchor - anchor) <= CODEX_RESET_JITTER_MS && entry.samples[0]?.at !== entry.samples.at(-1)?.at),
   );
-  return series.map(({ samples, representative, movingRange }, index) => ({
-    samples,
-    ambiguousOverlap: movingRange !== null && series.some((other, candidate) =>
-      candidate !== index && other.movingRange !== null &&
-      representative.provider === other.representative.provider &&
-      canonicalPool(representative) === canonicalPool(other.representative) &&
-      representative.scope === null && other.representative.scope === null &&
-      !representative.foreignDevice && !other.representative.foreignDevice &&
-      !representative.unverifiedScope && !other.representative.unverifiedScope &&
-      other.movingRange.from < movingRange.to && other.movingRange.to > movingRange.from),
-  }));
+  const pool = (sample: DurabilityQuotaSample) => `${sample.provider}:${canonicalPool(sample)}`;
+  const knownLocal = (sample: DurabilityQuotaSample) =>
+    sample.scope === null && !sample.foreignDevice && !sample.unverifiedScope;
+  const overlaps = (a: { from: string; to: string } | null, b: { from: string; to: string } | null) =>
+    a !== null && b !== null && a.from < b.to && b.from < a.to;
+  return series.map(({ samples, representative, movingRange, fullRange }, index) => {
+    const competing = knownLocal(representative)
+      ? series.filter((other, candidate) => candidate !== index && knownLocal(other.representative) &&
+          pool(representative) === pool(other.representative))
+      : [];
+    return {
+      samples,
+      ambiguousOverlap: competing.some((other) => overlaps(movingRange, other.movingRange)),
+      ambiguousFullEpoch: competing.some((other) => overlaps(fullRange, other.fullRange ?? other.movingRange)),
+    };
+  });
 }
 
 export interface DurabilityCoverage {
@@ -339,6 +403,8 @@ export function buildDurabilityReport(input: {
   quota: readonly DurabilityQuotaSample[];
   coverage?: readonly DurabilityCoverage[];
   invalidHistoryLines?: number;
+  sources?: readonly DurabilitySource[];
+  resetNotices?: readonly ClaudeResetNotice[];
 }) {
   const { days, now } = input;
   const generatedAt = now.toISOString();
@@ -351,7 +417,7 @@ export function buildDurabilityReport(input: {
   const from = days === "all"
     ? quota.reduce((earliest, sample) => sample.at < earliest ? sample.at : earliest, firstTurn)
     : rangeStart;
-  const windows = series.map((series) => windowSummary(series, turns))
+  const windows = series.map((series) => windowSummary(series, turns, rangeStart))
     .sort((a, b) => Number(b.tokensPer1Pct !== null) - Number(a.tokensPer1Pct !== null) ||
       b.lastAt.localeCompare(a.lastAt));
   const byDay = new Map<string, DurabilityTurn[]>();
@@ -381,13 +447,19 @@ export function buildDurabilityReport(input: {
       dailyQuotas.set(day, rows);
     }
   }
+  const usage = rollup(turns);
   return {
     schemaVersion: 1 as const, generatedAt, from, days,
+    capabilityCatalog: CAPABILITY_CATALOG,
+    capability: compareCapability(usage.models),
+    sources: input.sources ?? [],
+    resetNotices: input.resetNotices?.filter((notice) => within(notice.at)) ?? [],
+    resetTimelines: quotaResetTimelines(series, from),
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     attribution: "local-machine" as const, multiMachineCaveat: MULTI_MACHINE_CAVEAT,
     mixBasis: "uncached input + cache writes + output",
     coverage: input.coverage ?? [], invalidHistoryLines: input.invalidHistoryLines ?? 0,
-    ...rollup(turns), events: turns.length,
+    ...usage, events: turns.length,
     daily: [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b))
       .map(([date, entries]) => ({ date, events: entries.length, ...rollup(entries),
         quotaSnapshots: [...(dailyQuotas.get(date)?.values() ?? [])],
@@ -397,3 +469,70 @@ export function buildDurabilityReport(input: {
 }
 
 export type DurabilityReport = ReturnType<typeof buildDurabilityReport>;
+
+function quotaResetTimelines(series: readonly QuotaSeries[], from: string) {
+  const groups = new Map<string, DurabilityQuotaSample[][]>();
+  for (const { samples } of series) {
+    const first = samples[0];
+    if (!first || first.scope !== null || first.foreignDevice) continue;
+    const pool = canonicalPool(first);
+    if (!(first.provider === "codex" && pool === "weekly") &&
+        !(first.provider === "claude" && pool === "weekly.all") &&
+        !(first.provider === "antigravity" && ["gemini.weekly", "claude-gpt.weekly"].includes(pool))) continue;
+    const key = JSON.stringify([first.provider, pool, first.source, first.seriesKey, first.unverifiedScope]);
+    const group = groups.get(key) ?? [];
+    group.push(samples);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((epochs) => {
+    epochs.sort((a, b) => a[0]!.at.localeCompare(b[0]!.at));
+    const source = epochs[0]![0]!;
+    const fixedSamples = epochs.map((samples) => {
+      const comparable = samples.filter((sample) => epochContains(sample, Date.parse(sample.at)));
+      return comparable.length ? comparable : samples;
+    });
+    const resets = new Map<string, ResetBoundary>();
+    const traces = fixedSamples.map((samples) => {
+      const first = samples[0]!;
+      if (first.boundary) resets.set(first.boundary.at, first.boundary);
+      else if (first.provider !== "claude" && first.resetAt && first.semantics === "fixed" &&
+          first.durationMs === 7 * DAY && epochContains(first, Date.parse(first.at))) {
+        const start = Date.parse(first.resetAt) - first.durationMs;
+        const previous = fixedSamples.flatMap((candidate) => {
+          const last = candidate.at(-1);
+          if (!last?.resetAt || last.resetAt === first.resetAt || !epochContains(last, Date.parse(last.at))) return [];
+          const reset = Date.parse(last.resetAt);
+          return reset <= Date.parse(first.at) && Math.abs(reset - start) <= 2 * HOUR ? [{ last, reset }] : [];
+        }).sort((a, b) => Math.abs(a.reset - start) - Math.abs(b.reset - start))[0];
+        if (previous) {
+          const at = new Date(previous.reset).toISOString();
+          if (at >= from) resets.set(at, {
+            at, kind: "standard", source: "fixed-window-reset",
+            beforeRemaining: 100 - previous.last.usedPercent, afterRemaining: 100,
+          });
+        } else if (first.provider === "antigravity") {
+          const at = new Date(start).toISOString();
+          if (at >= from && !resets.has(at)) resets.set(at, {
+            at, kind: "standard", source: "fixed-window-start", beforeRemaining: null, afterRemaining: 100,
+          });
+        }
+      }
+      let peak = first.usedPercent;
+      const points: { at: string; remainingPercent: number }[] = [];
+      for (const sample of samples) {
+        if (sample.usedPercent < peak && sample.provider !== "claude") continue;
+        peak = sample.usedPercent;
+        const point = { at: sample.at, remainingPercent: 100 - sample.usedPercent };
+        if (points.at(-1)?.remainingPercent === point.remainingPercent &&
+            points.at(-2)?.remainingPercent === point.remainingPercent) points[points.length - 1] = point;
+        else points.push(point);
+      }
+      return points;
+    });
+    return {
+      provider: source.provider, windowId: canonicalPool(source), source: source.source,
+      unverifiedScope: source.unverifiedScope === true, traces,
+      resets: [...resets.values()].sort((a, b) => a.at.localeCompare(b.at)),
+    };
+  }).sort((a, b) => b.resets.length - a.resets.length || a.provider.localeCompare(b.provider));
+}

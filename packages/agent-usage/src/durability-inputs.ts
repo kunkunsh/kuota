@@ -3,6 +3,8 @@ import { lstat, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   DURABILITY_PROVIDERS,
+  type ClaudeResetNotice,
+  type DurabilitySource,
   type DurabilityCoverage,
   type DurabilityProvider,
   type DurabilityQuotaSample,
@@ -10,7 +12,7 @@ import {
 } from "@kuota/core";
 import { emptyJsonlCursor, readAppendedJsonl } from "./jsonl-reader.js";
 import { discoverAgentUsagePaths } from "./paths.js";
-import { readClaudeValue } from "./readers/claude.js";
+import { mergeClaudeHistoryTurn, readClaudeHistoryTurn, readClaudeResetNotice } from "./readers/claude-history.js";
 import { readCodexValue } from "./readers/codex.js";
 import { countField, hashOpaque, jsonObject, modelIdentifier, nestedObject } from "./readers/common.js";
 import { emptyAgentUsageParserState } from "./store.js";
@@ -112,7 +114,7 @@ export async function readLocalDurabilityInputs(options: {
   from: Date;
   now: Date;
   environment?: Readonly<Record<string, string | undefined>>;
-}): Promise<{ turns: DurabilityTurn[]; quota: DurabilityQuotaSample[]; coverage: DurabilityCoverage[] }> {
+}): Promise<{ turns: DurabilityTurn[]; quota: DurabilityQuotaSample[]; coverage: DurabilityCoverage[]; resetNotices: ClaudeResetNotice[]; sources: DurabilitySource[] }> {
   const { homeDirectory, from, now } = options;
   const paths = discoverAgentUsagePaths(homeDirectory, options.environment);
   const roots = {
@@ -128,13 +130,19 @@ export async function readLocalDurabilityInputs(options: {
     const quota: DurabilityQuotaSample[] = [];
     const directQuota = new Set<string>();
     const turns = new Map<string, DurabilityTurn>();
+    const notices = new Map<string, ClaudeResetNotice>();
+    const sources: DurabilitySource[] = [];
     for (const root of roots[provider]) {
+      const rootStart = { ...coverage };
       const files = await listFiles(root, provider, from.getTime(), coverage);
+      const rootTurnKeys = new Set<string>();
+      const rootQuotaStart = quota.length;
       const archived = provider === "codex" && root !== roots.codex[0];
       for (const file of files) {
         const fileTurns = new Map<string, DurabilityTurn>();
         const cumulativeTurns = new Map<string, DurabilityTurn>();
         const fileQuota: DurabilityQuotaSample[] = [];
+        const fileNotices: ClaudeResetNotice[] = [];
         const session = hashOpaque(`${provider}:${file}`);
         const antiSession = basename(dirname(dirname(dirname(file))));
         let state = { ...emptyAgentUsageParserState(), sessionKey: session };
@@ -151,16 +159,24 @@ export async function readLocalDurabilityInputs(options: {
               return;
             }
             const at = timestamp(row?.timestamp ?? jsonObject(row?.payload ?? row?.event)?.timestamp);
-            if (provider === "codex" && at && inRange(at)) {
+            if (provider === "claude") {
+              if (!row || !at || !inRange(at)) return;
+              if (row.isApiErrorMessage === true) {
+                const notice = readClaudeResetNotice(row, at);
+                if (notice) fileNotices.push(notice);
+              }
+              const usage = readClaudeHistoryTurn(row, at, session);
+              if (usage) fileTurns.set(usage.key, mergeClaudeHistoryTurn(fileTurns.get(usage.key), usage.turn));
+              return;
+            }
+            if (at && inRange(at)) {
               fileQuota.push(...readCodexQuotaSamples(value));
             }
             // Reject missing timestamps for usage. Metadata still establishes session and model context.
             if (!at && row?.type !== "session_meta" && row?.type !== "turn_context" &&
                 row?.type !== "model_context") return;
-            const cumulative = provider === "codex" && codexEventType(value) === "token_count";
-            const parsed = provider === "codex"
-              ? readCodexValue(value, cumulative ? { ...state, sawUsageRecords: false } : state, now)
-              : readClaudeValue(value, state, now);
+            const cumulative = codexEventType(value) === "token_count";
+            const parsed = readCodexValue(value, cumulative ? { ...state, sawUsageRecords: false } : state, now);
             state = { ...parsed.state, sessionKey: parsed.state.sessionKey ?? session };
             if (!at || at > toIso) return;
             if (cumulative && parsed.records.length > 0) sawCumulative = true;
@@ -180,7 +196,11 @@ export async function readLocalDurabilityInputs(options: {
           // Choose one counter format for the file, including evidence before the lookback.
           // Exact and cumulative entries may describe the same response.
           if (sawCumulative && fileTurns.size > 0) coverage.mixedCodexFiles += 1;
-          for (const [id, turn] of (sawCumulative ? cumulativeTurns : fileTurns)) turns.set(id, turn);
+          for (const [id, turn] of (sawCumulative ? cumulativeTurns : fileTurns)) {
+            rootTurnKeys.add(id);
+            turns.set(id, provider === "claude" ? mergeClaudeHistoryTurn(turns.get(id), turn) : turn);
+          }
+          for (const notice of fileNotices) notices.set(JSON.stringify(notice), notice);
           for (const sample of fileQuota) {
             const key = JSON.stringify([sample.at, sample.windowId, sample.durationMs, sample.resetAt, sample.usedPercent]);
             if (directQuota.has(key)) continue;
@@ -191,12 +211,38 @@ export async function readLocalDurabilityInputs(options: {
           coverage.readFailures += 1;
         }
       }
+      const path = provider === "antigravity" ? join(root, "*", ".system_generated", "logs", "transcript.jsonl")
+        : join(root, "**", "*.jsonl");
+      const source = {
+        provider, path, filesScanned: coverage.filesScanned - rootStart.filesScanned,
+        readFailures: coverage.readFailures - rootStart.readFailures,
+      };
+      const latest = (rows: Iterable<{ at: string } | undefined>) => {
+        let at: string | null = null;
+        for (const row of rows) if (row && (at === null || row.at > at)) at = row.at;
+        return at;
+      };
+      sources.push({ ...source, kind: "tokens", sampleCount: rootTurnKeys.size,
+        latestObservationAt: latest([...rootTurnKeys].map((key) => turns.get(key))),
+        method: provider === "claude" ? "Assistant usage, deduped across project and subagent files by request + message ID"
+          : provider === "codex" ? "Token counters per response or cumulative deltas per transcript"
+          : "Planner response token counters",
+      });
+      if (provider === "codex") {
+        const rows = quota.slice(rootQuotaStart);
+        sources.push({ ...source, kind: "quota", sampleCount: rows.length, latestObservationAt: latest(rows),
+          method: archived ? "Archived rate_limits, account scope unverified" : "Transcript rate_limits snapshots" });
+      }
+      if (provider === "claude") sources.push({ ...source, kind: "reset-notices", sampleCount: notices.size,
+        latestObservationAt: latest(notices.values()), method: "API rate-limit notices with explicit time zone" });
     }
-    return { turns: [...turns.values()], quota, coverage };
+    return { turns: [...turns.values()], quota, coverage, notices: [...notices.values()], sources };
   }));
   return {
     turns: results.flatMap((result) => result.turns),
     quota: results.flatMap((result) => result.quota),
     coverage: results.map((result) => result.coverage),
+    resetNotices: results.flatMap((result) => result.notices),
+    sources: results.flatMap((result) => result.sources),
   };
 }

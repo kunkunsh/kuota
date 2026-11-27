@@ -1,5 +1,6 @@
 // Renders the same self-contained report for the Drive export and Web App.
 import type { AgentTokens, DurabilityReportWithInsights } from "@kuota/core";
+import { capabilitySection, durabilityEvidenceStyles, provenanceSection, resetSection } from "./durability-evidence-html.js";
 
 const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = (value: string) => value.replace(/[&<>"']/g, (character) => entities[character]!);
@@ -80,7 +81,7 @@ function quotaChart(window: DurabilityReportWithInsights["windows"][number], zon
 }
 
 const exact = new Intl.NumberFormat("en-US");
-const QUOTA_SOURCES = { journal: "Kuota quota journal", "codex-session": "Codex session", "codex-archive": "Codex archive" };
+const QUOTA_SOURCES = { journal: "Kuota quota journal", "codex-session": "Codex session", "codex-archive": "Codex archive", "claude-desktop": "Claude Desktop history" };
 
 function dailyExplorer(report: DurabilityReportWithInsights): string {
   const latest = report.daily.at(-1)?.date;
@@ -139,6 +140,7 @@ function insightsSection(report: DurabilityReportWithInsights): string {
 
 export function renderDurabilityHtml(report: DurabilityReportWithInsights, options: { embedded?: boolean } = {}): string {
   const { totals, timezone } = report;
+  const view = { escape, name, when, compact, exact, source: (key: keyof typeof QUOTA_SOURCES) => QUOTA_SOURCES[key] };
   const measured = report.windows.filter((window) => window.tokensPer1Pct !== null);
   const firstMeasured = measured[0];
   const windows = report.windows.map((w) => `<details${w === firstMeasured ? " open" : ""}>
@@ -151,7 +153,8 @@ export function renderDurabilityHtml(report: DurabilityReportWithInsights, optio
     ${w.scopedAccount ? " · separate account scope" : ""}
     ${w.foreignDevice ? " · quota sampled by another device" : ""}
     ${w.unverifiedScope ? " · transcript account differs from the journal default or cannot be verified" : ""}
-    ${w.ambiguousOverlap ? " · overlapping quota series prevent attribution" : ""}</p>
+    ${w.ambiguousOverlap ? " · overlapping quota series prevent attribution" : ""}
+    ${w.ambiguousFullEpoch ? " · competing epochs prevent full-epoch attribution" : ""}</p>
     <div class="mini">
       <div><small>Usage movement</small><strong>${span(w.deltaPoints, " pp")}</strong></div>
       <div><small>Burn rate</small><strong>${span(w.burnRatePctPerHour, " pp/h")}</strong></div>
@@ -163,9 +166,12 @@ export function renderDurabilityHtml(report: DurabilityReportWithInsights, optio
     ${quotaChart(w, timezone)}${mixRows(w.models, 8)}</details>`).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-    <title>Kuota · Subscription Durability &amp; ROI</title><style>${styles}${options.embedded ? "main{padding-top:16px}" : ""}</style></head>
+    <title>Kuota · Subscription Durability &amp; ROI</title><style>${styles}${durabilityEvidenceStyles}${options.embedded ? "main{padding-top:16px}" : ""}</style></head>
     <body><main><header class="hero"><div class="kicker">Kuota / Subscription analysis</div>
-    <h1>Durability &amp; ROI</h1><p class="meta">${report.days === "all" ? "All available history" : `${report.days}-day lookback`} · ${escape(when(report.from, timezone))} – ${escape(when(report.generatedAt, timezone))} · ${escape(timezone)}</p></header>
+    <h1>Durability &amp; ROI</h1><p class="meta">${report.days === "all" ? "All available history" : `${report.days}-day lookback`} · ${escape(when(report.from, timezone))} – ${escape(when(report.generatedAt, timezone))} · ${escape(timezone)}</p>
+      <nav class="report-nav" aria-label="Report sections">
+      ${report.resetTimelines.length ? '<a href="#quota-resets">Quota resets</a>' : ""}<a href="#capability">Capability comparison</a>
+      ${report.sources.length ? '<a href="#sources">Data sources</a>' : ""}</nav></header>
     <div class="tiles">
       <div class="tile"><small>Uncached input</small><strong>${compact.format(totals.input)}</strong><small>${compact.format(report.events)} local usage records</small></div>
       <div class="tile"><small>Cache reads</small><strong>${compact.format(totals.cacheRead)}</strong><small>${compact.format(totals.cacheWrite)} cache writes</small></div>
@@ -174,15 +180,18 @@ export function renderDurabilityHtml(report: DurabilityReportWithInsights, optio
     </div>
     <div class="grid"><section class="panel"><h2>Daily local tokens</h2><p class="muted">Uncached input, cache writes and output. Select a bar to open that day.</p>${dailyChart(report)}</section>
       <section class="panel"><h2>Model mix</h2><p class="muted">Share of local tokens excluding cache reads</p>${mixRows(report.models, 5) || '<p class="muted">No local usage in this range.</p>'}</section></div>
+    ${resetSection(report, view)}
+    ${capabilitySection(report, view)}
+    ${provenanceSection(report, view)}
     ${dailyExplorer(report)}
     <div class="caveat">${escape(report.multiMachineCaveat)}</div>
     <section class="section"><h2>Quota movement &amp; capacity</h2><p class="muted">White Pace compares account usage with elapsed time at the last observation. A positive delta means usage is ahead of pace.</p>
       ${windows || '<p class="muted">No usable quota snapshots in this range. Local token totals are shown above when available.</p>'}</section>
     ${insightsSection(report)}
     ${dailyTotals(report)}
-    ${report.models.length ? `<section class="panel section"><h2>Model breakdown</h2><div class="table"><table><thead><tr><th>Model</th><th>Provider</th><th>Mix</th><th>Local tokens</th></tr></thead><tbody>
+    ${report.models.length ? `<section class="panel section"><h2>Model breakdown</h2><div class="table"><table><thead><tr><th>Model</th><th>Provider</th><th>Mix</th><th>Tier / Weight</th><th>Local tokens</th></tr></thead><tbody>
     ${report.models.map((row) => `<tr><td>${escape(row.model)}</td><td>${escape(name(row.provider))}</td>
-    <td>${span(row.modelMixShare * 100, "%")}</td><td>${buckets(row.tokens)}</td></tr>`).join("")}</tbody></table></div></section>` : ""}
+    <td>${span(row.modelMixShare * 100, "%")}</td><td>${row.capabilityTier ?? "—"}${row.solWeight === null ? "" : ` · ${row.solWeight}×`}</td><td>${buckets(row.tokens)}</td></tr>`).join("")}</tbody></table></div></section>` : ""}
     <section class="section"><h2>Data coverage</h2>
     ${report.coverage.map((row) => `<p class="muted">${escape(name(row.provider))} · ${row.filesScanned} files · ${row.readFailures} read issues · ${row.invalidLines} invalid records${row.mixedCodexFiles ? ` · ${row.mixedCodexFiles} mixed-format files (cumulative coverage only)` : ""}</p>`).join("")}
     ${report.invalidHistoryLines ? `<p class="muted">${report.invalidHistoryLines} invalid quota journal lines skipped.</p>` : ""}
