@@ -13,7 +13,7 @@ export function storageCommand(output: CliOutput) {
     const lines = report.providers.flatMap((provider) => [
       `${provider.provider} · ${formatSessionStorageBytes(provider.allocatedBytes)} allocated · ${count.format(provider.files)} files`,
       ...provider.groups.map((group) => [
-        `  ${group.pathHint} [${group.category}] · ${formatSessionStorageBytes(group.allocatedBytes)} · ${count.format(group.files)} files${group.status === "ok" ? "" : ` · ${group.status}`}`,
+        `  ${group.pathHint} [${group.category}] · ${formatSessionStorageBytes(group.allocatedBytes)} · ${count.format(group.files)} files${group.rootSymlink ? " · linked directory" : ""}${group.status === "ok" ? "" : ` · ${group.status}`}`,
         ...group.months.map((month) => `    ${month.month} · ${formatSessionStorageBytes(month.allocatedBytes)} · ${count.format(month.files)} files`),
       ]).flat(),
     ]);

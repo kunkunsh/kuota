@@ -177,7 +177,6 @@ function processIsRunning(pid: number): boolean {
 function normalizeArchive(
   candidate: AgentUsageArchiveV1,
   now: Date,
-  maxBytes: number,
 ): AgentUsageArchiveV1 {
   const raw = candidate as unknown;
   if (!isRecord(raw)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
@@ -218,7 +217,8 @@ function normalizeArchive(
     }
   }
 
-  const normalized = {
+  // Each field has been decoded above, and the write path measures the serialized bytes.
+  return {
     schemaVersion: 1 as const,
     updatedAt: now.toISOString(),
     records: [...records.values()].sort(
@@ -227,12 +227,6 @@ function normalizeArchive(
     ),
     cursors: [...cursors.values()].sort((left, right) => left.sourceKey.localeCompare(right.sourceKey)),
   };
-  if (Buffer.byteLength(JSON.stringify(normalized), "utf8") > maxBytes) {
-    throw new AgentUsageStoreError("STATE_TOO_LARGE");
-  }
-  const decoded = decodeArchive(normalized);
-  if (Either.isLeft(decoded)) throw new AgentUsageStoreError("INVALID_ARCHIVE");
-  return decoded.right;
 }
 
 function delay(ms: number): Promise<void> {
@@ -410,7 +404,7 @@ export function createAgentUsageStore(options: AgentUsageStoreOptions): AgentUsa
           const current = await readArchive();
           const candidate = await update(current);
           if (candidate === current) return current;
-          const normalized = normalizeArchive(candidate, now(), maxBytes);
+          const normalized = normalizeArchive(candidate, now());
           await writeArchive(normalized);
           return normalized;
         }),

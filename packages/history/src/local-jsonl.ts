@@ -1,8 +1,9 @@
 import { homedir } from "node:os";
-import { mkdir, open, readFile, readdir, rm, stat } from "node:fs/promises";
+import { readFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Either } from "effect";
 import { decodeHistoryEvent, type QuotaHistoryEventV1 } from "@kuota/core";
+import { appendJsonl, withJournalLock } from "./jsonl-write.js";
 
 export interface ReadOptions {
   from: string;
@@ -40,7 +41,6 @@ export interface JournalOptions {
 // Only matches names we generate; provider-supplied strings never reach the filesystem.
 const FILE = /^events-(\d{4}-\d{2}-\d{2})(?:\.(\d+))?\.jsonl$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const utcDate = (iso: string): string => new Date(iso).toISOString().slice(0, 10);
 
@@ -94,42 +94,8 @@ export function createLocalJsonlJournal(options: JournalOptions): JournalStore {
   const maxFileBytes = options.maxFileBytes ?? 16 * 1024 * 1024;
   const retentionDays = options.retentionDays ?? 400;
   const doSync = options.fsync ?? true;
-  const lockStaleMs = options.lockStaleMs ?? 30_000;
-  const lockTimeoutMs = options.lockTimeoutMs ?? 15_000;
-  const lockPath = join(directory, ".lock");
   let queue: Promise<unknown> = Promise.resolve();
-
-  async function withLock<T>(fn: () => Promise<T>): Promise<T> {
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    const deadline = Date.now() + lockTimeoutMs;
-    for (;;) {
-      try {
-        const handle = await open(lockPath, "wx", 0o600);
-        await handle.writeFile(String(process.pid));
-        await handle.close();
-        break;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        try {
-          // A crashed writer leaves a lock behind; only remove it once clearly stale.
-          const info = await stat(lockPath);
-          if (Date.now() - info.mtimeMs > lockStaleMs) {
-            await rm(lockPath, { force: true });
-            continue;
-          }
-        } catch {
-          continue;
-        }
-        if (Date.now() > deadline) throw new Error("JOURNAL_LOCK_TIMEOUT");
-        await sleep(5);
-      }
-    }
-    try {
-      return await fn();
-    } finally {
-      await rm(lockPath, { force: true });
-    }
-  }
+  const withLock = <T>(run: () => Promise<T>) => withJournalLock(directory, run, options);
 
   async function appendDate(date: string, events: QuotaHistoryEventV1[]) {
     const parts = await listParts(directory, date);
@@ -152,20 +118,7 @@ export function createLocalJsonlJournal(options: JournalOptions): JournalStore {
 
     let partNumber = parts.length === 0 ? 0 : parts[parts.length - 1]!.part;
     let path = join(directory, partName(date, partNumber));
-    let size = 0;
-    let endsWithNewline = true;
-    try {
-      size = (await stat(path)).size;
-      if (size > 0) {
-        const handle = await open(path, "r");
-        const last = Buffer.alloc(1);
-        await handle.read(last, 0, 1, size - 1);
-        await handle.close();
-        endsWithNewline = last[0] === 0x0a;
-      }
-    } catch {
-      size = 0;
-    }
+    const size = (await stat(path).catch(() => null))?.size ?? 0;
 
     const buckets: string[][] = [[]];
     let current = size;
@@ -183,17 +136,8 @@ export function createLocalJsonlJournal(options: JournalOptions): JournalStore {
       if (index > 0) {
         partNumber += 1;
         path = join(directory, partName(date, partNumber));
-        endsWithNewline = true;
       }
-      // A truncated trailing line (crash mid-write) is quarantined by terminating it, never rewritten.
-      const payload = (endsWithNewline ? "" : "\n") + lines.join("");
-      const handle = await open(path, "a", 0o600);
-      try {
-        await handle.write(payload);
-        if (doSync) await handle.sync();
-      } finally {
-        await handle.close();
-      }
+      await appendJsonl(path, lines.join(""), doSync);
     }
     return { written: fresh.length, duplicates };
   }

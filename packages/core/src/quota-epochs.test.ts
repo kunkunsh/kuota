@@ -52,11 +52,32 @@ test("reports raw, S+A, and weighted counts while accounting for unmapped models
     { model: "unmapped", tokens },
   ]);
   expect(result).toMatchObject({
-    raw: { uncachedInput: 300, output: 120 },
-    tierSA: { uncachedInput: 100, output: 40 },
-    solEquivalent: { uncachedInput: 155, output: 62 },
+    raw: { freshInput: 315, uncachedInput: 300, output: 120 },
+    tierSA: { freshInput: 105, uncachedInput: 100, output: 40 },
+    solEquivalent: { freshInput: 162.75, uncachedInput: 155, output: 62 },
     unmapped: { output: 40 },
   });
+});
+
+test("counts Claude cache writes as fresh input on all comparison bases", () => {
+  const usage = compareCapability([{ model: "claude-sonnet-5-5", tokens: { ...tokens, input: 10, cacheWrite: 1_000 } }]);
+  for (const basis of [usage.raw, usage.tierSA, usage.solEquivalent]) {
+    expect(basis).toMatchObject({ freshInput: 1_010, uncachedInput: 10 });
+  }
+});
+
+test("keeps the Claude weekly clock through a partial reset and corroborates a nonzero landing", () => {
+  const resetAt = iso(0);
+  const quota = claudeDesktopQuota({ samples: [
+    { t: start - 5 * day, u: { sd: 100 } }, { t: start - 2 * day, u: { sd: 48 } },
+    { t: start + 60_000, u: { sd: 12 } }, { t: start + day, u: { sd: 35 } },
+  ] }, [{ at: iso(-6 * day), resetAt, windowId: "weekly.all" }]);
+  expect(quota[1]).toMatchObject({ resetAt, boundary: { kind: "partial", impliedRatio: 100 / 48 } });
+  expect(quota[2]).toMatchObject({ resetAt: iso(7 * day), boundary: { kind: "standard", corroborationAt: resetAt, afterRemaining: 88 } });
+  const report = buildDurabilityReport({ now: new Date(start + day), days: 5, turns: [], quota,
+    resetNotices: [{ at: iso(-6 * day), resetAt, windowId: "weekly.all" }] });
+  expect(report.resetNotices).toHaveLength(1);
+  expect(report.windows.every((window) => window.fullEpoch === null)).toBe(true);
 });
 
 test("does not attribute usage after an unobserved Claude weekly boundary", () => {
@@ -98,7 +119,10 @@ test("finds the prior Codex reset despite an intervening unrelated epoch", () =>
     sample(-2 * day, 0, 80), sample(-1_000, 0, 100),
     sample(-day, 6 * day, 20), sample(360_000, 7 * day + 300_000, 5),
   ] });
-  expect(report.resetTimelines[0]?.resets).toEqual([{
+  expect(report.resetTimelines[0]?.resets).toContainEqual({
     at: iso(0), kind: "standard", source: "fixed-window-reset", beforeRemaining: 0, afterRemaining: 100,
-  }]);
+  });
+  expect(report.resetTimelines[0]?.resets).toContainEqual({
+    at: iso(-day), kind: "overlapping", source: "fixed-window-start", beforeRemaining: null, afterRemaining: 80,
+  });
 });

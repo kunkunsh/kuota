@@ -1,6 +1,9 @@
 // Exercises transcript metadata decoding without retaining conversation content.
+import { mkdtemp, mkdir, writeFile, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { readAntigravityResponse, readCodexQuotaSamples } from "./durability-inputs.js";
+import { readAntigravityResponse, readCodexQuotaSamples, readLocalDurabilityInputs } from "./durability-inputs.js";
 
 const at = "2026-11-27T10:00:00.000Z";
 
@@ -30,10 +33,6 @@ test("uses the Codex window duration even when weekly is the primary limit", () 
 });
 
 test("reads both Antigravity roots and deduplicates mirrored planner steps", async () => {
-  const { mkdtemp, mkdir, writeFile, rm, utimes } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { readLocalDurabilityInputs } = await import("./durability-inputs.js");
   const homeDirectory = await mkdtemp(join(tmpdir(), "kuota-durability-"));
   try {
     const response = (step_index: number, input_tokens: number) => JSON.stringify({
@@ -59,10 +58,6 @@ test("reads both Antigravity roots and deduplicates mirrored planner steps", asy
 });
 
 test("retains cumulative Codex deltas after an exact usage record before the range", async () => {
-  const { mkdtemp, mkdir, writeFile, rm, utimes } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { readLocalDurabilityInputs } = await import("./durability-inputs.js");
   const homeDirectory = await mkdtemp(join(tmpdir(), "kuota-codex-mixed-"));
   try {
     const sessions = join(homeDirectory, ".codex", "sessions");
@@ -89,10 +84,6 @@ test("retains cumulative Codex deltas after an exact usage record before the ran
 });
 
 test("preserves archived quota observations and chooses mixed Codex counters independently of lookback", async () => {
-  const { mkdtemp, mkdir, writeFile, rm, utimes } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-  const { readLocalDurabilityInputs } = await import("./durability-inputs.js");
   const homeDirectory = await mkdtemp(join(tmpdir(), "kuota-codex-archive-"));
   try {
     const archive = join(homeDirectory, ".codex", "archived_sessions");

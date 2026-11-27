@@ -70,6 +70,15 @@ describe("Antigravity agy CLI parser", () => {
     expect(snapshot.windows[0]?.cadence).toBe("other");
   });
 
+  it("drops an unset epoch-zero reset time", () => {
+    const report = usageReport();
+    const bucket = report.command.data.groups[0]!.buckets[0]!;
+    const snapshot = parseAntigravityUsageReport({ ...report, command: { ...report.command, data: {
+      groups: [{ name: "Gemini Models", buckets: [{ ...bucket, reset_time: 0 }] }],
+    } } });
+    expect(snapshot.windows[0]?.resetAt).toBeNull();
+  });
+
   it("rejects unrelated, disabled and unmeasured reports", () => {
     expect(() => parseAntigravityUsageReport({ ...usageReport(), status: "PENDING" })).toThrow();
     expect(() =>

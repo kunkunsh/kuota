@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Command, Options } from "@effect/cli";
@@ -15,7 +13,7 @@ import {
   type QuotaHistoryEventV1,
   type QuotaSnapshot,
 } from "@kuota/core";
-import { createLocalJsonlJournal, defaultHistoryDirectory } from "@kuota/history";
+import { createLocalJsonlJournal, defaultHistoryDirectory, localJournalDeviceId } from "@kuota/history";
 import {
   PROVIDER_METADATA, isProviderId, readAll, readAntigravity, readClaude,
   readLatestCodexSessionRateLimits, type QuotaProvider,
@@ -31,20 +29,6 @@ export interface CliRuntime {
 interface CliOutputLike {
   writeStdout(value: string): void;
   writeStderr(value: string): void;
-}
-
-async function loadDeviceId(directory: string): Promise<string> {
-  const path = join(directory, "device-id");
-  try {
-    const existing = (await readFile(path, "utf8")).trim();
-    if (/^[0-9a-f-]{36}$/.test(existing)) return existing;
-  } catch {
-    // create below
-  }
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const id = randomUUID();
-  await writeFile(path, id, { mode: 0o600 });
-  return id;
 }
 
 const DAY = 86_400_000;
@@ -140,7 +124,7 @@ export function historyCommands(
             readAll(ids, probes),
           );
           const store = journal();
-          const deviceId = runtime.deviceId ?? (await loadDeviceId(directory));
+          const deviceId = runtime.deviceId ?? (await localJournalDeviceId(directory));
           const recordedAt = now().toISOString();
           const collected: {
             provider: string;

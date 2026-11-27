@@ -34,6 +34,7 @@ import {
 import { collectSnapshots, queryHistory, queryForecasts } from "./history-service.js";
 import { defaultInsightsPath, loadDurability, loadDurabilityInsights } from "./durability-service.js";
 import { renderDurabilityHtml } from "./durability-html.js";
+import { parseCheckpointSince, readCheckpoints, readDrift, takeCheckpoints } from "./checkpoint-service.js";
 import type { CliOutput } from "./commands.js";
 
 const MIME_TYPES: Record<string, string> = {
@@ -73,6 +74,7 @@ function defaultAgentUsageService(): AgentUsageService {
 async function findWebDir(): Promise<string | null> {
   const currentDir = dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    ...(process.argv[1]?.startsWith("/$bunfs/") ? [join(dirname(process.execPath), "web")] : []),
     // Next to bundled dist: dist/web
     join(currentDir, "web"),
     // In monorepo development: packages/kunkun/dist
@@ -134,6 +136,35 @@ function isLocalApiRequest(req: IncomingMessage, url: URL): boolean {
     req.headers["sec-fetch-site"] !== "cross-site";
 }
 
+const MAX_API_BODY_BYTES = 64 * 1024;
+
+function readApiBody(req: IncomingMessage, res: ServerResponse): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    const rejectSize = () => {
+      res.writeHead(413, { "Content-Type": "application/json", Connection: "close" });
+      res.end(JSON.stringify({ error: { code: "REQUEST_TOO_LARGE" } }));
+      resolve(null);
+    };
+    if (Number(req.headers["content-length"]) > MAX_API_BODY_BYTES) {
+      req.resume();
+      rejectSize();
+      return;
+    }
+    req.on("data", (chunk: Buffer) => {
+      if (bytes > MAX_API_BODY_BYTES) return;
+      bytes += chunk.length;
+      if (bytes > MAX_API_BODY_BYTES) {
+        chunks.length = 0;
+        rejectSize();
+      } else chunks.push(chunk);
+    });
+    req.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.once("error", reject);
+  });
+}
+
 export async function createWebServer(
   output: CliOutput = {
     writeStdout: (m) => process.stdout.write(`${m}\n`),
@@ -172,13 +203,17 @@ export async function createWebServer(
     return entry.result;
   };
 
-  let storageCache: { expiresAt: number; result: ReturnType<typeof readSessionStorage> } | undefined;
+  let storageCache: { expiresAt: number; result: Awaited<ReturnType<typeof readSessionStorage>> } | undefined;
+  let storageScan: ReturnType<typeof readSessionStorage> | undefined;
   const cachedStorage = () => {
-    if (storageCache && storageCache.expiresAt > Date.now()) return storageCache.result;
-    const scan = { expiresAt: Infinity, result: readSessionStorage() };
-    storageCache = scan;
-    void scan.result.then(() => { scan.expiresAt = Date.now() + 60_000; }, () => { storageCache = undefined; });
-    return scan.result;
+    if (!storageScan && (!storageCache || storageCache.expiresAt <= Date.now())) {
+      storageScan = readSessionStorage();
+      void storageScan.then((result) => {
+        storageCache = { result, expiresAt: Date.now() + 5 * 60_000 };
+        storageScan = undefined;
+      }, () => { storageScan = undefined; });
+    }
+    return storageCache?.result ?? storageScan;
   };
 
   const canReadDurability = () => reportEnabled || readConfigSync().agentUsageEnabled === true;
@@ -190,14 +225,25 @@ export async function createWebServer(
       return;
     }
 
+    let url: URL;
+    try {
+      if (!req.url?.startsWith("/") || req.url.startsWith("//")) throw new Error("Invalid request target");
+      url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
+    const pathname = url.pathname;
+    if ((pathname === "/api" || pathname.startsWith("/api/")) && !isLocalApiRequest(req, url)) {
+      res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ error: { code: "LOCAL_REQUEST_REQUIRED" } }));
+      return;
+    }
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       res.end();
       return;
     }
-
-    const url = new URL(req.url ?? "/", `http://${req.headers.host || "localhost"}`);
-    const pathname = url.pathname;
 
     // API Routes
     if (pathname === "/api/health") {
@@ -208,11 +254,6 @@ export async function createWebServer(
 
     if (pathname === "/api/storage") {
       const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
-      if (!isLocalApiRequest(req, url)) {
-        res.writeHead(403, headers);
-        res.end(JSON.stringify({ error: { code: "LOCAL_REQUEST_REQUIRED" } }));
-        return;
-      }
       if (req.method !== "GET") {
         res.writeHead(405, { ...headers, Allow: "GET, OPTIONS" });
         res.end(JSON.stringify({ error: { code: "METHOD_NOT_ALLOWED" } }));
@@ -235,10 +276,6 @@ export async function createWebServer(
         res.writeHead(status, { ...json, ...extra });
         res.end(JSON.stringify({ error: { code } }));
       };
-      if (!isLocalApiRequest(req, url)) {
-        reject(403, "LOCAL_REQUEST_REQUIRED");
-        return;
-      }
       if (req.method !== "GET") {
         reject(405, "METHOD_NOT_ALLOWED", { Allow: "GET, OPTIONS" });
         return;
@@ -250,13 +287,7 @@ export async function createWebServer(
       }
       if (!canReadDurability()) {
         durabilityCache.clear();
-        if (url.searchParams.get("format") === "html" && url.searchParams.get("download") !== "1") {
-          res.writeHead(403, {
-            "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
-          });
-          res.end('<!doctype html><meta charset="utf-8"><title>Durability &amp; ROI</title><body style="color-scheme:dark;background:#0c1017;color:#e7eef8;font:16px system-ui;padding:24px"><h1>Durability &amp; ROI</h1><p>Start <code>kuota web --durability</code> to allow this server to read local usage, or enable local agent usage in Kuota.</p></body>');
-        } else reject(403, "DURABILITY_DISABLED");
+        reject(403, "DURABILITY_DISABLED");
         return;
       }
       try {
@@ -271,7 +302,11 @@ export async function createWebServer(
         const report = { ...data, insights: sidecar.insights };
         if (url.searchParams.get("format") === "html") {
           const download = url.searchParams.get("download") === "1";
-          const body = renderDurabilityHtml(report, { embedded: !download });
+          const [checkpoints, drift, storage] = await Promise.all([
+            readCheckpoints({ since: days === "all" ? "all" : `${days}d` }), readDrift(), cachedStorage(),
+          ]);
+          if (!canReadDurability()) { reject(403, "DURABILITY_DISABLED"); return; }
+          const body = renderDurabilityHtml(report, { checkpoints: checkpoints.checkpoints, drift, storage });
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
@@ -285,6 +320,35 @@ export async function createWebServer(
         }
       } catch {
         reject(503, "DURABILITY_UNAVAILABLE");
+      }
+      return;
+    }
+
+    if (pathname === "/api/checkpoints" || pathname === "/api/drift" || pathname === "/api/checkpoint") {
+      const method = pathname === "/api/checkpoint" ? "POST" : "GET";
+      const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+      const reject = (status: number, code: string, extra = {}) => {
+        res.writeHead(status, { ...headers, ...extra }).end(JSON.stringify({ error: { code } }));
+      };
+      if (req.method !== method) { reject(405, "METHOD_NOT_ALLOWED", { Allow: `${method}, OPTIONS` }); return; }
+      if (!canReadDurability()) { reject(403, "DURABILITY_DISABLED"); return; }
+      const since = url.searchParams.get("since") ?? undefined;
+      if (pathname === "/api/checkpoints") {
+        try { parseCheckpointSince(since); }
+        catch { reject(400, "INVALID_CHECKPOINT_SINCE"); return; }
+      }
+      try {
+        if (method === "POST") {
+          if (await readApiBody(req, res) === null) return;
+          if (!canReadDurability()) { reject(403, "DURABILITY_DISABLED"); return; }
+        }
+        const data = pathname === "/api/checkpoints" ? await readCheckpoints({ since })
+          : pathname === "/api/drift" ? await readDrift() : await takeCheckpoints({ authorized: canReadDurability });
+        if (!canReadDurability()) { reject(403, "DURABILITY_DISABLED"); return; }
+        res.writeHead(200, headers).end(JSON.stringify(data));
+      } catch (error) {
+        if ((error as Error).message === "DURABILITY_DISABLED") reject(403, "DURABILITY_DISABLED");
+        else reject(503, "CHECKPOINTS_UNAVAILABLE");
       }
       return;
     }
@@ -350,35 +414,31 @@ export async function createWebServer(
       }
 
       if (req.method === "POST") {
-        let body = "";
-        req.on("data", (chunk) => {
-          body += chunk;
-        });
-        req.on("end", async () => {
+        try {
+          const body = await readApiBody(req, res);
+          if (body === null) return;
+          let parsed: unknown;
           try {
-            let parsed: unknown;
-            try {
-              parsed = JSON.parse(body || "{}");
-            } catch {
-              res.writeHead(400, { "Content-Type": "application/json" });
-              res.end(JSON.stringify({ error: { code: "INVALID_CONFIG" } }));
-              return;
-            }
-            const config = parseConfigPatch(parsed);
-            if (config === null) {
-              res.writeHead(400, { "Content-Type": "application/json" });
-              res.end(JSON.stringify({ error: { code: "INVALID_CONFIG" } }));
-              return;
-            }
-            const updated = await writeConfig(config);
-            cachedEnvelope = null; // Invalidate cached telemetry
-            res.writeHead(200, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ success: true, config: updated }));
+            parsed = JSON.parse(body || "{}");
           } catch {
             res.writeHead(400, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: { code: "CONFIG_WRITE_FAILED" } }));
+            res.end(JSON.stringify({ error: { code: "INVALID_CONFIG" } }));
+            return;
           }
-        });
+          const config = parseConfigPatch(parsed);
+          if (config === null) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: "INVALID_CONFIG" } }));
+            return;
+          }
+          const updated = await writeConfig(config);
+          cachedEnvelope = null; // Invalidate cached telemetry
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ success: true, config: updated }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "CONFIG_WRITE_FAILED" } }));
+        }
         return;
       }
     }
@@ -397,38 +457,34 @@ export async function createWebServer(
         return;
       }
       if (req.method === "POST") {
-        let body = "";
-        req.on("data", (chunk) => {
-          body += chunk;
-        });
-        req.on("end", async () => {
-          try {
-            const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
-            const provider = String(parsed.provider || "");
-            const id = String(parsed.id || parsed.label || "");
-            if (!(MULTI_ACCOUNT_PROVIDERS as readonly string[]).includes(provider) || !id.trim()) {
-              res.writeHead(400, { "Content-Type": "application/json" });
-              res.end(JSON.stringify({ error: { code: "INVALID_ACCOUNT" } }));
-              return;
-            }
-            const result = await upsertConfiguredAccount({
-              provider: provider as MultiAccountProviderId,
-              id,
-              label: typeof parsed.label === "string" ? parsed.label : undefined,
-              dir: typeof parsed.dir === "string" ? parsed.dir : undefined,
-              monthlyPriceUsd:
-                typeof parsed.monthlyPriceUsd === "number" ? parsed.monthlyPriceUsd : undefined,
-              billingDay: typeof parsed.billingDay === "number" ? parsed.billingDay : undefined,
-              included: typeof parsed.included === "boolean" ? parsed.included : undefined,
-            });
-            cachedEnvelope = null;
-            res.writeHead(200, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ success: true, ...result }));
-          } catch {
+        try {
+          const body = await readApiBody(req, res);
+          if (body === null) return;
+          const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
+          const provider = String(parsed.provider || "");
+          const id = String(parsed.id || parsed.label || "");
+          if (!(MULTI_ACCOUNT_PROVIDERS as readonly string[]).includes(provider) || !id.trim()) {
             res.writeHead(400, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: { code: "ACCOUNT_WRITE_FAILED" } }));
+            res.end(JSON.stringify({ error: { code: "INVALID_ACCOUNT" } }));
+            return;
           }
-        });
+          const result = await upsertConfiguredAccount({
+            provider: provider as MultiAccountProviderId,
+            id,
+            label: typeof parsed.label === "string" ? parsed.label : undefined,
+            dir: typeof parsed.dir === "string" ? parsed.dir : undefined,
+            monthlyPriceUsd:
+              typeof parsed.monthlyPriceUsd === "number" ? parsed.monthlyPriceUsd : undefined,
+            billingDay: typeof parsed.billingDay === "number" ? parsed.billingDay : undefined,
+            included: typeof parsed.included === "boolean" ? parsed.included : undefined,
+          });
+          cachedEnvelope = null;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ success: true, ...result }));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "ACCOUNT_WRITE_FAILED" } }));
+        }
         return;
       }
       if (req.method === "DELETE") {
@@ -451,43 +507,39 @@ export async function createWebServer(
     }
 
     if (pathname === "/api/accounts/antigravity/save" && req.method === "POST") {
-      let body = "";
-      req.on("data", (chunk) => {
-        body += chunk;
-      });
-      req.on("end", async () => {
-        try {
-          const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
-          const accountId = sanitizeAccountId(String(parsed.id || parsed.label || "default"));
-          if (!accountId) {
-            res.writeHead(400, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: { code: "INVALID_ACCOUNT" } }));
-            return;
-          }
-          const label =
-            typeof parsed.label === "string" && parsed.label.trim()
-              ? parsed.label.trim()
-              : accountId;
-          const snap = await Effect.runPromise(readAntigravity({ accountId, accountLabel: label }));
-          await upsertConfiguredAccount({
-            provider: "antigravity",
-            id: accountId,
-            label,
-            monthlyPriceUsd:
-              typeof parsed.monthlyPriceUsd === "number" ? parsed.monthlyPriceUsd : undefined,
-          });
-          const updated = await writeConfig({
-            activeAntigravityAccountId: accountId,
-            antigravityCachedSnapshots: { [accountId]: snap },
-          });
-          cachedEnvelope = null;
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ success: true, snapshot: snap, config: updated }));
-        } catch {
-          res.writeHead(500, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: { code: "ANTIGRAVITY_SAVE_FAILED" } }));
+      try {
+        const body = await readApiBody(req, res);
+        if (body === null) return;
+        const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
+        const accountId = sanitizeAccountId(String(parsed.id || parsed.label || "default"));
+        if (!accountId) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: "INVALID_ACCOUNT" } }));
+          return;
         }
-      });
+        const label =
+          typeof parsed.label === "string" && parsed.label.trim()
+            ? parsed.label.trim()
+            : accountId;
+        const snap = await Effect.runPromise(readAntigravity({ accountId, accountLabel: label }));
+        await upsertConfiguredAccount({
+          provider: "antigravity",
+          id: accountId,
+          label,
+          monthlyPriceUsd:
+            typeof parsed.monthlyPriceUsd === "number" ? parsed.monthlyPriceUsd : undefined,
+        });
+        const updated = await writeConfig({
+          activeAntigravityAccountId: accountId,
+          antigravityCachedSnapshots: { [accountId]: snap },
+        });
+        cachedEnvelope = null;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ success: true, snapshot: snap, config: updated }));
+      } catch {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { code: "ANTIGRAVITY_SAVE_FAILED" } }));
+      }
       return;
     }
 

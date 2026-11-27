@@ -5,6 +5,24 @@ export const CAPABILITY_CATALOG = {
   version: 1,
   tierLabels: { S: "Frontier", A: "Coding Workhorse", B: "Lightweight / Cheap" },
   basis: "Owner-supplied comparison weights with Sol = 1. This is a modeled comparison.",
+  benchmarks: {
+    label: "Artificial Analysis reference snapshot (scores vary by reasoning setting and harness)",
+    intelligenceVersion: "5.0.2",
+    codingVersion: "2.1",
+    intelligenceSource: "https://artificialanalysis.ai/methodology/intelligence-benchmarking",
+    codingSource: "https://artificialanalysis.ai/methodology/coding-agents-benchmarking",
+    scores: {
+      "claude-fable-5-2": { intelligence: 65, coding: 58 },
+      "gemini-4-neon": { intelligence: 62, coding: 59 },
+      "gpt-6.2-astra": { intelligence: 62, coding: 53 },
+      "claude-opus-5-5": { intelligence: 59, coding: 58 },
+      "gpt-6.2-sol": { intelligence: 57, coding: 50 },
+      "claude-sonnet-5-5": { intelligence: 55, coding: 56 },
+      "gemini-4-hydrogen": { intelligence: 54, coding: 52 },
+      "gpt-6.1-terra": { intelligence: 51 },
+      "claude-haiku-5-5": { intelligence: 37 },
+    },
+  },
   entries: [
     { model: "gemini-4-neon", variants: true, tier: "S", weight: 1.5 },
     { model: "gemini-pro-orchestrator-neon", variants: true, tier: "S", weight: 1.5 },
@@ -31,12 +49,17 @@ export function modelCapability(model: string) {
     id === model || (variants && id.startsWith(`${model}-`)));
 }
 
+export function freshInput(tokens: AgentTokens): number {
+  return tokens.input + tokens.cacheWrite;
+}
+
 export function compareCapability(rows: readonly { model: string; tokens: AgentTokens }[], scale = 1) {
-  const counters = () => ({ uncachedInput: 0, output: 0 });
+  const counters = () => ({ freshInput: 0, uncachedInput: 0, output: 0 });
   const result = { raw: counters(), tierSA: counters(), solEquivalent: counters(), unmapped: counters() };
   for (const { model, tokens } of rows) {
     const entry = modelCapability(model);
     const add = (bucket: ReturnType<typeof counters>, weight = 1) => {
+      bucket.freshInput += freshInput(tokens) * weight;
       bucket.uncachedInput += tokens.input * weight;
       bucket.output += tokens.output * weight;
     };
@@ -48,6 +71,7 @@ export function compareCapability(rows: readonly { model: string; tokens: AgentT
     }
   }
   for (const bucket of Object.values(result)) {
+    bucket.freshInput *= scale;
     bucket.uncachedInput *= scale;
     bucket.output *= scale;
   }

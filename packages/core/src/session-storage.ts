@@ -18,6 +18,7 @@ const StorageGroup = Schema.Struct({
   status: Schema.Literal("ok", "missing", "partial", "skipped"),
   readErrors: Counter,
   symlinksSkipped: Counter,
+  rootSymlink: Schema.optional(Schema.Boolean),
   mountsSkipped: Counter,
   months: Schema.Array(Schema.Struct({ ...counters, month: Schema.String })),
 });

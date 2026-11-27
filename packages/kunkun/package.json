@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@iconify/react": "^6.0.4",
+    "@kuota/charts": "workspace:*",
     "@kuota/core": "workspace:*",
     "@kuota/history": "workspace:*",
     "@tanstack/react-router": "^1.170.46",

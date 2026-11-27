@@ -1,0 +1,19 @@
+{
+  "name": "@kuota/charts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./offline": "./src/offline.ts"
+  },
+  "scripts": {
+    "build": "bun run check:offline && vp pack src/index.ts",
+    "check:offline": "bun generate-offline.mts --check",
+    "generate:offline": "bun generate-offline.mts"
+  },
+  "dependencies": {
+    "@kuota/core": "workspace:*",
+    "echarts": "6.1.0"
+  }
+}

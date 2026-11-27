@@ -31,3 +31,32 @@ test("reports Codex session months and worktrees, without following symlinks or 
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("measures explicitly linked targets without exposing destinations or following linked ancestors", async () => {
+  const home = await mkdtemp(join(tmpdir(), "kuota-storage-linked-"));
+  try {
+    const destination = join(home, "private-location");
+    await mkdir(destination);
+    await mkdir(join(home, ".codex"));
+    await writeFile(join(destination, "file"), "1234");
+    await mkdir(join(destination, "projects"));
+    await writeFile(join(destination, "projects", "ignored"), "private");
+    await symlink(destination, join(home, ".codex", "worktrees"));
+    await symlink(destination, join(home, ".claude"));
+    await symlink(home, join(home, ".codex", "packages"));
+    const report = await readSessionStorage({ home });
+    const groups = report.providers.flatMap((provider) => provider.groups);
+    expect(groups.find((group) => group.id === "codex-worktrees")).toMatchObject({
+      status: "ok", rootSymlink: true, files: 2, logicalBytes: 11,
+    });
+    expect(groups.find((group) => group.id === "claude-projects")).toMatchObject({
+      status: "skipped", rootSymlink: false, files: 0, symlinksSkipped: 1,
+    });
+    expect(groups.find((group) => group.id === "codex-packages")).toMatchObject({
+      status: "skipped", rootSymlink: true, files: 0,
+    });
+    expect(JSON.stringify(report)).not.toContain(destination);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

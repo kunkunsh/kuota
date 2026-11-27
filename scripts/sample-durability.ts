@@ -1,4 +1,4 @@
-// launchd entrypoint. The collector and report use quota metadata and local counters.
+// Compatibility entry point for existing launchd jobs. New jobs use the installed binary.
 import { spawn } from "node:child_process";
 
 const [kuota, reports] = process.argv.slice(2);
@@ -12,6 +12,4 @@ function run(args: string[]): Promise<number> {
   });
 }
 
-const collected = await run(["collect", "--once", "--json", "--zero-token"]);
-const reported = await run(["report", "--days", "7", "--daily-root", reports]);
-process.exitCode = collected || reported;
+process.exitCode = await run(["collector", "run", "--reports", reports]);

@@ -58,7 +58,10 @@ export function SessionStorageView() {
             {result.report.providers.flatMap((provider) => provider.groups)
               .sort((a, b) => b.allocatedBytes - a.allocatedBytes || a.id.localeCompare(b.id))
               .map((group) => <tr key={group.id} className="border-b border-[var(--app-border)] last:border-0">
-                <td className="p-3 font-mono text-xs break-all">{group.pathHint}</td>
+                <td className="p-3">
+                  <span className="break-all font-mono text-xs">{group.pathHint}</span>
+                  {group.rootSymlink && <small className="ml-2 text-[var(--app-text-muted)]">Linked directory</small>}
+                </td>
                 <td className="p-3">
                   <span className={group.category === "workspace" ? "font-semibold text-amber-300 dark:text-amber-300" : "text-[var(--app-text-muted)]"}>{CATEGORY_NAMES[group.category]}</span>
                   {group.status !== "ok" && <small className="ml-2 text-[var(--app-text-muted)]">{group.status}</small>}

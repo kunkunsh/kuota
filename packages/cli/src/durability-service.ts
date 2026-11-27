@@ -4,7 +4,7 @@ import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, isAbsolute, sep } from "node:path";
 import { readLocalDurabilityInputs } from "@kuota/agent-usage";
-import { buildDurabilityReport, claudeDesktopQuota, decodeDurabilityInsights, durabilityRangeStart, quotaSampleFromHistory, type DurabilityRange, type DurabilitySource } from "@kuota/core";
+import { buildDurabilityReport, claudeDesktopQuota, decodeDurabilityInsights, durabilityRangeStart, quotaSampleFromHistory, type DurabilityRange, type DurabilitySource, type DurabilityTurn } from "@kuota/core";
 import { defaultHistoryDirectory } from "@kuota/history";
 import { queryHistory } from "./history-service.js";
 
@@ -45,6 +45,7 @@ export async function loadDurability(days: DurabilityRange, options: {
   directory?: string;
   homeDirectory?: string;
   now?: Date;
+  onLocalTurns?: (turns: readonly DurabilityTurn[]) => void;
 } = {}) {
   const now = options.now ?? new Date();
   const from = durabilityRangeStart(days, now);
@@ -60,9 +61,15 @@ export async function loadDurability(days: DurabilityRange, options: {
       (error: NodeJS.ErrnoException) => ({ data: null, readFailures: error.code === "ENOENT" ? 0 : 1, filesScanned: 0 }),
     ),
   ]);
+  options.onLocalTurns?.(local.turns);
   const localDevice = device.trim();
   const alternateClaude = Boolean(process.env.CLAUDE_CONFIG_DIR?.trim() || process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim());
-  const desktopSamples = claudeDesktopQuota(desktop.data, alternateClaude ? [] : local.resetNotices, alternateClaude)
+  const providerClocks = alternateClaude || !localDevice ? [] : history.events.flatMap((event) =>
+    event.provider === "claude" && event.accountScope === null && event.deviceId === localDevice &&
+      event.source === "claude-oauth-usage" && event.kind === "quota_observed" && event.resetAt &&
+      (event.state === "ok" || event.state === "partial")
+      ? [{ at: event.observedAt, resetAt: event.resetAt, windowId: event.windowId }] : []);
+  const desktopSamples = claudeDesktopQuota(desktop.data, alternateClaude ? [] : local.resetNotices, alternateClaude, providerClocks)
     .filter((sample) => sample.at <= now.toISOString());
   const fromIso = from.toISOString();
   const desktopInRange = desktopSamples.filter((sample) => sample.at >= fromIso);
@@ -82,7 +89,7 @@ export async function loadDurability(days: DurabilityRange, options: {
   }
   const sources: DurabilitySource[] = [...local.sources, {
     provider: "claude", kind: "quota", path: desktopPath,
-    method: "Desktop samples (weekly, five-hour and extra usage), split at observed drops",
+    method: "Desktop samples (weekly, five-hour and extra usage), clocked by matching API resets, Code notices or prior boundaries",
     sampleCount: desktopInRange.length, latestObservationAt: latestAt(desktopSamples),
     filesScanned: desktop.filesScanned, readFailures: desktop.readFailures,
   }];

@@ -78,6 +78,7 @@ function readCumulative(
   payload: JsonObject,
   state: AgentUsageParserStateV1,
   at: string,
+  trackUsageIds: boolean,
 ): AgentUsageLineResult {
   const usage = cumulativeUsage(payload);
   if (usage === null) return { ...eventResult(state), invalidRecords: 1 };
@@ -92,10 +93,10 @@ function readCumulative(
   if (identity === null) return { ...eventResult(nextState), invalidRecords: 1 };
   const resultId = `cumulative:${at}:${JSON.stringify(current)}`;
   const dedupeKey = `codex:${identity}:${resultId}`;
-  if (hasRememberedId(state, dedupeKey)) return eventResult(nextState);
+  if (trackUsageIds && hasRememberedId(state, dedupeKey)) return eventResult(nextState);
   const record = createUsageRecord("codex", state, resultId, at, delta);
   if (record === null) return { ...eventResult(nextState), invalidRecords: 1 };
-  const withId = rememberId(nextState, dedupeKey);
+  const withId = trackUsageIds ? rememberId(nextState, dedupeKey) : nextState;
   return {
     state: addToActiveSession(withId, record),
     records: [record],
@@ -109,6 +110,7 @@ function readResponseUsage(
   payload: JsonObject,
   state: AgentUsageParserStateV1,
   at: string,
+  trackUsageIds: boolean,
 ): AgentUsageLineResult {
   const usage = nestedObject(payload, "token_usage") ?? payload;
   const tokens = codexTokens(usage);
@@ -121,11 +123,12 @@ function readResponseUsage(
     ? `response:${at}:${JSON.stringify(tokens)}`
     : `response:${responseId}`;
   const dedupeKey = `codex:${identity}:${resultId}`;
-  if (hasRememberedId(state, dedupeKey)) return eventResult(state);
+  if (trackUsageIds && hasRememberedId(state, dedupeKey)) return eventResult(state);
 
   const record = createUsageRecord("codex", state, resultId, at, tokens);
   if (record === null) return { ...eventResult(state), invalidRecords: 1 };
-  const nextState = rememberId({ ...state, sawUsageRecords: true }, dedupeKey);
+  const withUsage = { ...state, sawUsageRecords: true };
+  const nextState = trackUsageIds ? rememberId(withUsage, dedupeKey) : withUsage;
   return {
     state: addToActiveSession(nextState, record),
     records: [record],
@@ -154,6 +157,7 @@ export function readCodexValue(
   parsed: unknown,
   state: AgentUsageParserStateV1,
   now: Date,
+  options: { trackUsageIds?: boolean } = {},
 ): AgentUsageLineResult {
   if (!isJsonObject(parsed)) return { ...eventResult(state), invalidRecords: 1 };
 
@@ -162,6 +166,7 @@ export function readCodexValue(
   const type = firstString(source, ["type"]);
   const payloadType = payload === null ? null : firstString(payload, ["type"]);
   const at = safeTimestamp(source.timestamp ?? payload?.timestamp, now);
+  const trackUsageIds = options.trackUsageIds ?? true;
 
   if (type === "session_meta") {
     if (payload === null) return eventResult(state);
@@ -185,10 +190,10 @@ export function readCodexValue(
   }
 
   if (type === "event_msg" && payload !== null && payloadType === "token_usage_record") {
-    return readResponseUsage(source, payload, state, at);
+    return readResponseUsage(source, payload, state, at, trackUsageIds);
   }
   if (type === "event_msg" && payload !== null && payloadType === "token_count") {
-    return readCumulative(payload, state, at);
+    return readCumulative(payload, state, at, trackUsageIds);
   }
 
   if (type === "event_msg") {
@@ -200,8 +205,8 @@ export function readCodexValue(
   const alternatePayload = jsonObject(source.event);
   if (alternatePayload !== null) {
     const alternateType = firstString(alternatePayload, ["type"]);
-    if (alternateType === "token_usage_record") return readResponseUsage(source, alternatePayload, state, at);
-    if (alternateType === "token_count") return readCumulative(alternatePayload, state, at);
+    if (alternateType === "token_usage_record") return readResponseUsage(source, alternatePayload, state, at, trackUsageIds);
+    if (alternateType === "token_count") return readCumulative(alternatePayload, state, at, trackUsageIds);
     const changed = taskTransition(alternateType, state, at);
     return changed.transition === null
       ? eventResult(changed.state)

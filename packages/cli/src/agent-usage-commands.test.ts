@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { get } from "node:http";
 import { describe, expect, it } from "vitest";
 import { AGENT_PROVIDER_IDS, summarizeAgentUsage, type AgentUsageSnapshotV1 } from "@kuota/core";
 import type { AgentUsageService } from "@kuota/agent-usage";
@@ -140,6 +141,29 @@ describe("local agent usage HTTP routes", () => {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());
       });
+    }
+  });
+
+  it("rejects nonlocal API hosts and oversized local config bodies", async () => {
+    const server = await createWebServer(recordingOutput().output, []);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("Expected local TCP address");
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    try {
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        get(`${baseUrl}/api/config`, { headers: { Host: "nonlocal.example" } }, (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        }).once("error", reject);
+      });
+      expect(status).toBe(403);
+      const config = await fetch(`${baseUrl}/api/config`, { method: "POST", body: " ".repeat(64 * 1024 + 1) });
+      expect(config.status).toBe(413);
+      expect(await config.json()).toMatchObject({ error: { code: "REQUEST_TOO_LARGE" } });
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
   });
 });

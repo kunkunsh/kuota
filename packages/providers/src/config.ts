@@ -1,5 +1,5 @@
 import { homedir, platform } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { execFile, execSync } from "node:child_process";
@@ -32,6 +32,15 @@ export interface QuotaAccountConfig {
   included?: boolean;
 }
 
+export interface CheckpointConfig {
+  intervalHours: 6 | 12 | 24;
+  anchorLocalTime: string;
+}
+
+export interface LedgerSyncConfig {
+  directory: string | null;
+}
+
 export interface KuotaConfigFile {
   version: number;
   keys: Record<string, string>;
@@ -52,6 +61,8 @@ export interface KuotaConfigFile {
   antigravityCachedSnapshots?: Record<string, QuotaSnapshot>;
   /** Saved aggregate portfolio preferences (horizon, weight mode, members, billingDay). */
   portfolio?: QuotaPortfolio;
+  checkpoint?: Partial<CheckpointConfig>;
+  ledgerSync?: LedgerSyncConfig;
 }
 
 export function sanitizeAccountId(raw: string): string {
@@ -277,6 +288,26 @@ function parseAntigravityCachedSnapshots(value: unknown): Record<string, QuotaSn
   return out;
 }
 
+function parseCheckpointConfig(value: unknown): Partial<CheckpointConfig> | null {
+  if (!isRecord(value)) return null;
+  const { intervalHours, anchorLocalTime } = value;
+  if (intervalHours !== undefined && intervalHours !== 6 && intervalHours !== 12 && intervalHours !== 24) return null;
+  if (anchorLocalTime !== undefined &&
+      (typeof anchorLocalTime !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(anchorLocalTime))) return null;
+  return {
+    ...(intervalHours === undefined ? {} : { intervalHours }),
+    ...(anchorLocalTime === undefined ? {} : { anchorLocalTime }),
+  };
+}
+
+function parseLedgerSyncConfig(value: unknown): LedgerSyncConfig | null {
+  if (!isRecord(value)) return null;
+  const directory = value.directory ?? null;
+  if (directory !== null &&
+      (typeof directory !== "string" || !isAbsolute(directory) || directory.includes("\0"))) return null;
+  return { directory };
+}
+
 export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | null {
   if (!isRecord(value)) return null;
   if (value.agentUsageEnabled !== undefined && typeof value.agentUsageEnabled !== "boolean")
@@ -293,6 +324,9 @@ export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | nul
     typeof value.activeAntigravityAccountId !== "string"
   )
     return null;
+  const checkpoint = value.checkpoint === undefined ? undefined : parseCheckpointConfig(value.checkpoint);
+  const ledgerSync = value.ledgerSync === undefined ? undefined : parseLedgerSyncConfig(value.ledgerSync);
+  if (checkpoint === null || ledgerSync === null) return null;
   let portfolio: QuotaPortfolio | undefined;
   if (value.portfolio !== undefined) {
     const parsedPortfolio = parsePortfolio(value.portfolio);
@@ -333,6 +367,8 @@ export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | nul
     ...(accounts !== undefined ? { accounts } : {}),
     ...(antigravityCachedSnapshots !== undefined ? { antigravityCachedSnapshots } : {}),
     ...(portfolio !== undefined ? { portfolio } : {}),
+    ...(checkpoint ? { checkpoint } : {}),
+    ...(ledgerSync ? { ledgerSync } : {}),
   };
 }
 
@@ -342,6 +378,8 @@ export function readConfigFile(path: string): KuotaConfigFile {
       const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
       const data = isRecord(parsed) ? parsed : {};
       const portfolio = parsePortfolio(data.portfolio);
+      const checkpoint = parseCheckpointConfig(data.checkpoint);
+      const ledgerSync = parseLedgerSyncConfig(data.ledgerSync) ?? { directory: null };
       const keychainProviders = booleanRecord(data.keychainProviders);
       const accounts = parseAccounts(data.accounts);
       const antigravityCachedSnapshots = parseAntigravityCachedSnapshots(
@@ -374,12 +412,14 @@ export function readConfigFile(path: string): KuotaConfigFile {
           ? { antigravityCachedSnapshots }
           : {}),
         ...(portfolio ? { portfolio } : {}),
+        ...(checkpoint ? { checkpoint } : {}),
+        ledgerSync,
       };
     }
   } catch {
     // ignore
   }
-  return { version: 1, keys: {}, endpoints: {}, visibility: {} };
+  return { version: 1, keys: {}, endpoints: {}, visibility: {}, ledgerSync: { directory: null } };
 }
 
 export function readConfigSync(path = getConfigPath()): KuotaConfigFile {
@@ -404,6 +444,12 @@ export async function writeConfigFile(
     typeof config.claudeKeychainEnabled !== "boolean"
   ) {
     throw new TypeError("Invalid claudeKeychainEnabled configuration");
+  }
+  if (config.checkpoint !== undefined && !parseCheckpointConfig(config.checkpoint)) {
+    throw new TypeError("Invalid checkpoint configuration");
+  }
+  if (config.ledgerSync !== undefined && !parseLedgerSyncConfig(config.ledgerSync)) {
+    throw new TypeError("Invalid ledgerSync configuration");
   }
   const current = readConfigFile(path);
   const mergedKeychain = { ...current.keychainProviders, ...config.keychainProviders };
@@ -445,6 +491,9 @@ export async function writeConfigFile(
       ? { antigravityCachedSnapshots: resolvedAgySnaps }
       : {}),
     ...(mergedPortfolio !== undefined ? { portfolio: mergedPortfolio } : {}),
+    ...(current.checkpoint || config.checkpoint
+      ? { checkpoint: { ...current.checkpoint, ...config.checkpoint } } : {}),
+    ledgerSync: config.ledgerSync ?? current.ledgerSync ?? { directory: null },
   };
   const dir = dirname(path);
   await mkdir(dir, { recursive: true });

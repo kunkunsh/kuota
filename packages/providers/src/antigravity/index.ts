@@ -129,11 +129,13 @@ export function parseAntigravityUsageReport(raw: unknown): QuotaSnapshot {
         : name;
       seen.add(windowId);
       const mapped = mapBucketWindow(typeof value.window === "string" ? value.window : rawCadence);
+      const reset = value.reset_time ?? value.resetTime;
+      const resetTime = typeof reset === "string" || typeof reset === "number" ? new Date(reset).getTime() : NaN;
       windows.push(
         normalizeWindow({
           windowId,
           usedPercent: Number(((1 - remaining) * 100).toFixed(2)),
-          resetAt: value.reset_time ?? value.resetTime,
+          resetAt: resetTime > 0 ? resetTime : null,
           windowSeconds: mapped.windowSeconds,
           durationSource: mapped.durationSource,
           cadence: mapped.cadence,

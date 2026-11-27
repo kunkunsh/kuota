@@ -1,0 +1,324 @@
+// Renders the report's accessible evidence tables and researched pricing sidecar.
+import {
+  compact,
+  latestWeeklyWindows,
+  localDailyTables,
+  poolName,
+  providerName,
+  quotaSources,
+  timeFormatter,
+  whole,
+  type TableData,
+} from "@kuota/charts";
+import type { ReactNode } from "react";
+import type { DurabilityReportWithInsights } from "@kuota/core";
+
+export function ReportTable({
+  data,
+  wrapClass = "",
+  numeric = false,
+}: {
+  data: TableData;
+  wrapClass?: string;
+  numeric?: boolean;
+}) {
+  return (
+    <div
+      className={`qr-table-wrap ${wrapClass}`}
+      tabIndex={0}
+      role="region"
+      aria-label={data.headings.slice(0, 3).join(", ")}
+    >
+      <table className="qr-table" data-numeric={numeric}>
+        <thead>
+          <tr>
+            {data.headings.map((heading) => (
+              <th scope="col" key={heading}>
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.rows.length ? (
+            data.rows.map((row, i) => (
+              <tr key={i}>
+                {row.map((value, j) => (
+                  <td key={j}>{value}</td>
+                ))}
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td colSpan={data.headings.length}>No records in this range.</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function DailyDetails({ day }: { day: DurabilityReportWithInsights["daily"][number] }) {
+  const [models, snapshots] = localDailyTables(day);
+  return (
+    <section className="qr-section" aria-label={`Daily usage for ${day.date}`} aria-live="polite">
+      <h3>
+        {day.date} · {whole.format(day.events)} records · {whole.format(day.sessions)} sessions
+      </h3>
+      <ReportTable data={models} numeric />
+      <h3>Quota snapshots</h3>
+      <ReportTable data={snapshots} />
+    </section>
+  );
+}
+
+export function ReportDetails({ report }: { report: DurabilityReportWithInsights }) {
+  const when = timeFormatter(report.timezone);
+  const { benchmarks } = report.capabilityCatalog;
+  const scores = new Map<string, { intelligence?: number; coding?: number }>(
+    Object.entries(benchmarks.scores),
+  );
+  const counts = (counters: typeof report.capability.raw) =>
+    `${compact.format(counters.freshInput)} in · ${compact.format(counters.output)} out`;
+  const columns = (capability: typeof report.capability) => [
+    counts(capability.raw),
+    counts(capability.tierSA),
+    counts(capability.solEquivalent),
+  ];
+  const capacity = latestWeeklyWindows(report.windows, true).flatMap((row) => {
+    const pool = poolName(row.provider, row.windowId);
+    const observed = row.observedInterval.weeklyCapacityCapability;
+    return [
+      ...(observed ? [[`${pool} · observed interval`, ...columns(observed)]] : []),
+      ...(row.fullEpoch
+        ? [
+            [
+              `${pool} · full epoch (${row.fullEpoch.basis === "observed-zero-sample" ? "observed" : "inferred"} start)`,
+              ...columns(row.fullEpoch.capability),
+            ],
+          ]
+        : []),
+    ];
+  });
+  return (
+    <>
+      <section className="qr-card qr-section">
+        <h2>Capability tiers &amp; Sol-equivalent tokens</h2>
+        <p className="qr-description">
+          Catalog v{report.capabilityCatalog.version}. Fresh input includes uncached input and cache
+          writes. Unmapped models stay in raw totals.
+        </p>
+        <ReportTable
+          data={{
+            headings: ["Lookback", "Raw", "Tier S+A", "Sol-equivalent"],
+            rows: [["Local usage", ...columns(report.capability)]],
+          }}
+          numeric
+        />
+        <h3>Projected capacity at 100% of a weekly quota</h3>
+        <ReportTable
+          data={{
+            headings: ["Weekly pool / Basis", "Raw", "Tier S+A", "Sol-equivalent"],
+            rows: capacity,
+          }}
+          numeric
+        />
+        <details className="qr-detail">
+          <summary>Catalog weights and AA reference</summary>
+          <p className="qr-description">
+            {benchmarks.label} ·{" "}
+            <a href={benchmarks.intelligenceSource}>
+              Intelligence v{benchmarks.intelligenceVersion}
+            </a>
+            {" · "}
+            <a href={benchmarks.codingSource}>Coding v{benchmarks.codingVersion}</a>
+          </p>
+          <ReportTable
+            data={{
+              headings: ["Model", "Tier", "Sol weight", "AA Intelligence", "AA Coding", "Notes"],
+              rows: report.capabilityCatalog.entries.map((entry) => [
+                entry.model + (entry.variants ? "*" : ""),
+                entry.tier,
+                `${entry.weight}×`,
+                scores.get(entry.model)?.intelligence ?? "—",
+                scores.get(entry.model)?.coding ?? "—",
+                "note" in entry ? entry.note : "",
+              ]),
+            }}
+          />
+        </details>
+        <details className="qr-detail">
+          <summary>Quota movement and confidence by epoch</summary>
+          <ReportTable
+            data={{
+              headings: [
+                "Pool",
+                "Latest observation",
+                "Quota movement",
+                "Burn / hour",
+                "White Pace delta",
+                "Unattributed",
+                "Confidence",
+                "Source",
+              ],
+              rows: report.windows.map((row) => [
+                poolName(row.provider, row.windowId),
+                when(row.lastAt),
+                delta(row.deltaPoints, " pp"),
+                delta(row.burnRatePctPerHour, " pp"),
+                delta(row.whitePaceDeltaPoints, " pp"),
+                delta(row.foreignBurnPoints, " pp"),
+                row.confidence,
+                quotaSources[row.source],
+              ]),
+            }}
+          />
+        </details>
+      </section>
+      <section className="qr-card qr-section">
+        <h2>Where quota &amp; token data comes from</h2>
+        <p className="qr-description">
+          Counts are per source within the selected lookback. Mirrored data can appear in multiple
+          sources.
+        </p>
+        <ReportTable
+          data={{
+            headings: ["Provider", "Data", "Local path", "Parser", "Samples", "Latest observation"],
+            rows: report.sources.map((row) => [
+              providerName(row.provider),
+              row.kind,
+              row.path,
+              row.method,
+              whole.format(row.sampleCount),
+              row.latestObservationAt ?? "—",
+            ]),
+          }}
+        />
+      </section>
+      {report.insights && <PricingInsights insights={report.insights} />}
+      <p className="qr-caveat">{report.multiMachineCaveat}</p>
+    </>
+  );
+}
+
+const delta = (value: number | null, unit: string) =>
+  value === null ? "—" : `${value.toFixed(2)}${unit}`;
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 4,
+});
+const money = (value: number | null | undefined) => (value == null ? "—" : usd.format(value));
+function PricingInsights({
+  insights,
+}: {
+  insights: NonNullable<DurabilityReportWithInsights["insights"]>;
+}) {
+  const source = (url: string) => (
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      Source
+    </a>
+  );
+  return (
+    <section className="qr-card qr-section">
+      <h2>AI Pricing, Equivalent API ROI &amp; Verdict</h2>
+      <p className="qr-description">
+        Research sidecar · {insights.researchedAt.slice(0, 10)} · Estimates use the stated model
+        mapping, time range and billing assumptions.
+      </p>
+      <p>{insights.diagnosis}</p>
+      {insights.recommendations.length > 0 && (
+        <ul>
+          {insights.recommendations.map((text, i) => (
+            <li key={i}>{text}</li>
+          ))}
+        </ul>
+      )}
+      {insights.estimates.length > 0 && (
+        <ReportTable
+          data={{
+            headings: ["Estimate", "API equivalent", "Subscription", "ROI", "Basis"],
+            rows: insights.estimates.map((row) => [
+              `${row.label} · ${row.periodFrom.slice(0, 10)} → ${row.periodTo.slice(0, 10)}`,
+              money(row.equivalentApiSpendUsd),
+              money(row.subscriptionCostUsd),
+              delta(row.roiMultiple, "×"),
+              row.basis,
+            ]),
+          }}
+        />
+      )}
+      {insights.tiers.length > 0 && (
+        <details open className="qr-detail">
+          <summary>Subscription tiers</summary>
+          <PricingTable
+            headings={["Provider", "Tier", "USD / month", "Terms", "Source"]}
+            rows={insights.tiers.map((row) => [
+              row.provider,
+              row.name,
+              money(row.monthlyUsd),
+              row.terms,
+              source(row.sourceUrl),
+            ])}
+          />
+        </details>
+      )}
+      {insights.prices.length > 0 && (
+        <details className="qr-detail">
+          <summary>API token prices</summary>
+          <PricingTable
+            headings={[
+              "Model",
+              "Input / 1M",
+              "Cache read / 1M",
+              "Cache write / 1M",
+              "Output / 1M",
+              "Source",
+            ]}
+            rows={insights.prices.map((row) => [
+              row.model,
+              money(row.inputUsdPerMillion),
+              money(row.cacheReadUsdPerMillion),
+              money(row.cacheWriteUsdPerMillion),
+              money(row.outputUsdPerMillion),
+              source(row.sourceUrl),
+            ])}
+          />
+        </details>
+      )}
+    </section>
+  );
+}
+
+function PricingTable({ headings, rows }: { headings: string[]; rows: ReactNode[][] }) {
+  return (
+    <div
+      className="qr-table-wrap"
+      tabIndex={0}
+      role="region"
+      aria-label={headings.slice(0, 3).join(", ")}
+    >
+      <table className="qr-table">
+        <thead>
+          <tr>
+            {headings.map((heading) => (
+              <th scope="col" key={heading}>
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i}>
+              {row.map((cell, j) => (
+                <td key={j}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

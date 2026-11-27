@@ -16,3 +16,4 @@ export * from "./durability-insights.js";
 export * from "./session-storage.js";
 export * from "./capability.js";
 export * from "./quota-epochs.js";
+export * from "./checkpoint.js";

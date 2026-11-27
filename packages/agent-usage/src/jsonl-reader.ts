@@ -26,6 +26,8 @@ export interface JsonlFileCursor {
 export interface JsonlReadOptions {
   readonly chunkBytes?: number;
   readonly maxLineBytes?: number;
+  readonly includeLine?: (text: string) => boolean;
+  readonly onRestart?: () => void;
 }
 
 export interface JsonlReadResult {
@@ -81,7 +83,7 @@ async function fingerprintAt(handle: FileHandle, offset: number): Promise<string
 }
 
 function lineText(parts: readonly Buffer[], size: number): string {
-  const joined = Buffer.concat(parts, size);
+  const joined = parts.length === 1 ? parts[0]! : Buffer.concat(parts, size);
   const content = joined.length > 0 && joined[joined.length - 1] === 0x0d ? joined.subarray(0, -1) : joined;
   return content.toString("utf8");
 }
@@ -124,14 +126,15 @@ export async function readAppendedJsonl(
 
     const identity = fileIdentity(before.dev, before.ino);
     const cursorInRange = cursor.offset >= 0 && cursor.offset <= before.size;
-    const fingerprintMatches =
+    const fingerprintMatches = cursorInRange && (
       cursor.offset === 0 ||
-      (cursor.fingerprint !== null && (await fingerprintAt(handle, cursor.offset)) === cursor.fingerprint);
+      (cursor.fingerprint !== null && (await fingerprintAt(handle, cursor.offset)) === cursor.fingerprint));
     const restarted =
       (cursor.identity !== null && cursor.identity !== identity) ||
       !cursorInRange ||
       !fingerprintMatches;
     const startOffset = restarted ? 0 : cursor.offset;
+    if (restarted) options.onRestart?.();
     let position = startOffset;
     let lineStart = startOffset;
     let discardingOversize = restarted ? false : cursor.discardingOversize;
@@ -158,7 +161,7 @@ export async function readAppendedJsonl(
             pending = [];
             pendingBytes = 0;
           } else if (part.length > 0) {
-            pending.push(Buffer.from(part));
+            pending.push(part);
             pendingBytes += part.length;
           }
         }
@@ -172,8 +175,11 @@ export async function readAppendedJsonl(
           invalidLines += 1;
         } else if (pendingBytes > 0) {
           try {
-            const value: unknown = JSON.parse(lineText(pending, pendingBytes));
-            onValue(value);
+            const raw = lineText(pending, pendingBytes);
+            if (!options.includeLine || options.includeLine(raw)) {
+              const value: unknown = JSON.parse(raw);
+              onValue(value);
+            }
           } catch (error) {
             if (error instanceof SyntaxError) invalidLines += 1;
             else throw error;

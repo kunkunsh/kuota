@@ -1,0 +1,17 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`dashboard chart options > daily plots local records and exposes their table in both report hosts 1`] = `"333aa10564200308d0bf02efbade3cade32f5a04a88d3b4478dbd208968c8523"`;
+
+exports[`dashboard chart options > drift plots local records and exposes their table in both report hosts 1`] = `"bc79348bcceafa94aabb6c3918ff82f9b6ae3d4a3bc6f27fbf7a036b3133f8e8"`;
+
+exports[`dashboard chart options > radar plots local records and exposes their table in both report hosts 1`] = `"7f6cc122fdb91829de20e662d4a54d1dbeaf0ac497f6c1b8d93f6cdf2c1587cc"`;
+
+exports[`dashboard chart options > rings plots local records and exposes their table in both report hosts 1`] = `"219d4fe6b73de6024acf319944f22ad0288a722ed522ad1846af15b27df5f309"`;
+
+exports[`dashboard chart options > sawtooth plots local records and exposes their table in both report hosts 1`] = `"1863247dee8f0054453425473132628bec24d6b84d9b77585d4ed92b91a23079"`;
+
+exports[`dashboard chart options > share plots local records and exposes their table in both report hosts 1`] = `"dc26699d0d36ec324e6041362c01241903ab6e6971a1645b896ff00fd5c88f5f"`;
+
+exports[`dashboard chart options > storage plots local records and exposes their table in both report hosts 1`] = `"517454152cc32e04e6d2114d6830f56d727cfd85d7bc8329a86dedadd5b48ebf"`;
+
+exports[`dashboard chart options > sunburst plots local records and exposes their table in both report hosts 1`] = `"56829e9ec2090ca9afb62503abb281ba85661a91e083e7d8745e7b6003ade31b"`;

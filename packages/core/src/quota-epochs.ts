@@ -9,15 +9,26 @@ export interface ClaudeResetNotice {
 
 export interface ResetBoundary {
   at: string;
-  kind: "standard" | "partial";
-  source: "claude-desktop-observed" | "fixed-window-reset" | "fixed-window-start";
+  kind: "standard" | "partial" | "extra" | "overlapping";
+  source: "claude-desktop-observed" | "fixed-window-reset" | "fixed-window-start" | "observed-discontinuity";
   beforeRemaining: number | null;
   afterRemaining: number;
   corroborationAt?: string;
+  corroborationSource?: "provider-api" | "limit-notice" | "previous-clock";
+  impliedRatio?: number;
 }
 
 const HOUR = 3_600_000;
+const CLOCK_TOLERANCE_MS = 2 * HOUR;
 const fields = { sd: "weekly.all", fh: "session.5h", xu: "extra.usage" } as const;
+
+export interface ClaudeQuotaClock {
+  at: string;
+  resetAt: string;
+  windowId: string;
+}
+
+type ClockEvidence = ClaudeQuotaClock & { source: NonNullable<ResetBoundary["corroborationSource"]> };
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -28,6 +39,7 @@ export function claudeDesktopQuota(
   value: unknown,
   notices: readonly ClaudeResetNotice[] = [],
   unverifiedScope = false,
+  providerClocks: readonly ClaudeQuotaClock[] = [],
 ): DurabilityQuotaSample[] {
   const entries = record(value)?.samples;
   if (!Array.isArray(entries)) return [];
@@ -51,38 +63,68 @@ export function claudeDesktopQuota(
     const history: DurabilityQuotaSample[] = [];
     const durationMs = key === "sd" ? 168 * HOUR : key === "fh" ? 5 * HOUR : null;
     let startAt: string | null = null;
+    let resetAt: string | null = null;
     let epochBoundary: ResetBoundary | undefined;
     let epochId: string | null = null;
-    for (const [time, usage] of ordered) {
+    const observations = ordered.filter(([, usage]) => typeof usage[key] === "number");
+    const byNewest = (a: ClaudeQuotaClock, b: ClaudeQuotaClock) => b.at.localeCompare(a.at);
+    const clockEvidence: ClockEvidence[] = [
+      ...providerClocks.filter((clock) => clock.windowId === windowId).sort(byNewest)
+        .map((clock) => ({ ...clock, source: "provider-api" as const })),
+      ...notices.filter((notice) => notice.windowId === windowId).sort(byNewest)
+        .map((clock) => ({ ...clock, source: "limit-notice" as const })),
+    ];
+    for (const [index, [time, usage]] of observations.entries()) {
       const usedPercent = usage[key];
       if (typeof usedPercent !== "number") continue;
       const at = new Date(time).toISOString();
       const previous = history.at(-1);
       let boundary: ResetBoundary | undefined;
-      if (startAt && durationMs !== null && time >= Date.parse(startAt) + durationMs) {
-        startAt = null;
-        epochBoundary = undefined;
-        epochId = at;
-      }
-      if (key !== "xu" && previous && previous.usedPercent > usedPercent &&
-          (usedPercent === 0 || previous.usedPercent - usedPercent >= 5)) {
-        const kind = usedPercent === 0 ? "standard" : "partial";
-        const matching = notices.filter((notice) => notice.windowId === windowId && notice.at <= at &&
-          Date.parse(notice.resetAt) >= Date.parse(previous.at) - 2 * HOUR &&
-          Math.abs(Date.parse(notice.resetAt) - time) <= 2 * HOUR)
-          .sort((a, b) => Math.abs(Date.parse(a.resetAt) - time) - Math.abs(Date.parse(b.resetAt) - time))[0];
-        boundary = {
-          at, kind, source: "claude-desktop-observed",
-          beforeRemaining: 100 - previous.usedPercent, afterRemaining: 100 - usedPercent,
-          ...(matching && kind === "standard" ? { corroborationAt: matching.resetAt } : {}),
-        };
-        startAt = at;
-        epochId = at;
-        epochBoundary = boundary;
+      if (durationMs !== null) {
+        const expected: string | null = resetAt;
+        const available: ClockEvidence[] = clockEvidence.filter((clock) => clock.at <= at);
+        const candidates: ClockEvidence[] = expected === null ? available : [
+          ...available, { at, resetAt: expected, windowId, source: "previous-clock" },
+        ];
+        const previousTime = previous ? Date.parse(previous.at) : -Infinity;
+        const nextTime = observations[index + 1]?.[0] ?? Infinity;
+        const matching = candidates.find((clock) => {
+          const scheduled = Date.parse(clock.resetAt);
+          return scheduled > previousTime && Math.abs(scheduled - time) <= CLOCK_TOLERANCE_MS &&
+            (scheduled <= time || Math.abs(scheduled - nextTime) > scheduled - time);
+        });
+        const drop = (previous?.usedPercent ?? usedPercent) - usedPercent;
+        if (previous && drop > 0 && (matching || usedPercent === 0 || drop >= 5)) {
+          const kind = matching || (usedPercent === 0 && expected === null) ? "standard"
+            : usedPercent === 0 ? "extra" : "partial";
+          boundary = {
+            at, kind, source: "claude-desktop-observed",
+            beforeRemaining: 100 - previous.usedPercent, afterRemaining: 100 - usedPercent,
+            ...(matching ? { corroborationAt: matching.resetAt, corroborationSource: matching.source } : {}),
+            ...(kind !== "standard" && usedPercent > 0 ? { impliedRatio: previous.usedPercent / usedPercent } : {}),
+          };
+          startAt = at;
+          epochId = at;
+          epochBoundary = boundary;
+          if (kind === "standard") resetAt = new Date(Date.parse(matching?.resetAt ?? at) + durationMs).toISOString();
+        } else if (expected && time >= Date.parse(expected)) {
+          const periods = Math.floor((time - Date.parse(expected)) / durationMs);
+          startAt = new Date(Date.parse(expected) + periods * durationMs).toISOString();
+          resetAt = new Date(Date.parse(startAt) + durationMs).toISOString();
+          epochBoundary = undefined;
+          epochId = startAt;
+        }
+        const nextClock = available.find((clock) => Date.parse(clock.resetAt) > time &&
+          Date.parse(clock.resetAt) - time <= durationMs && clock !== matching);
+        if (nextClock) {
+          resetAt = nextClock.resetAt;
+          startAt ??= new Date(Date.parse(nextClock.resetAt) - durationMs).toISOString();
+          epochId ??= startAt;
+        }
       }
       history.push({
         provider: "claude", source: "claude-desktop", windowId, scope: null, usedPercent, at, startAt,
-        epochId, resetAt: null, durationMs, semantics: key === "xu" ? "unknown" : "fixed",
+        epochId, resetAt, durationMs, semantics: key === "xu" ? "unknown" : "fixed",
         boundary, epochBoundary, unverifiedScope,
       });
     }

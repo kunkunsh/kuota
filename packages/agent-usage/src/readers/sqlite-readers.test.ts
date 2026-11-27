@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentUsageParserStateV1 } from "../store.js";
 import { readCopilotLine } from "./copilot.js";
 import { readOpenCodeRows } from "./opencode.js";
-import { AgentOpenCodeSqliteError, openAgentSqliteReadOnly } from "./sqlite.js";
+import { AgentOpenCodeSqliteError, openAgentSqliteReadOnly, readOpenCodeSqliteRows } from "./sqlite.js";
 
 const NOW = new Date("2026-11-08T17:00:00.000Z");
 const SESSION_ID = "opencode-session-private";
@@ -269,29 +269,25 @@ describe("OpenCode read-only SQLite reader", () => {
     await withTempDatabase(async (path, database) => {
       v1Schema(database);
       insertSession(database, "session");
-      const insert = database.prepare(
-        "INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)",
-      );
       const rowCount = 100_001;
       const oldestAt = NOW.getTime() - rowCount * 1000;
       const latestAt = NOW.getTime() - 1000;
-      database.exec("BEGIN");
-      for (let index = 0; index < rowCount; index += 1) {
-        const time = oldestAt + index * 1000;
-        const messageId = `usage-${index.toString().padStart(6, "0")}`;
-        insert.run(messageId, SESSION_ID, time, time, assistantData({ input: 1, output: 1 }, null));
-      }
-      database.exec("COMMIT");
+      const data = assistantData({ input: 1, output: 1 }, null);
+      database.prepare(`
+        WITH RECURSIVE sequence(i) AS (VALUES(0) UNION ALL SELECT i + 1 FROM sequence WHERE i + 1 < ?)
+        INSERT INTO message (id, session_id, time_created, time_updated, data)
+        SELECT printf('usage-%06d', i), ?, ? + i * 1000, ? + i * 1000, ? FROM sequence
+      `).run(rowCount, SESSION_ID, oldestAt, oldestAt, data);
 
-      const result = readOpenCodeRows(path, emptyState(), NOW);
-      const timestamps = result.records.map((record) => Date.parse(record.occurredAt));
+      const result = readOpenCodeSqliteRows(path, NOW);
+      const timestamps = result.messages.map((row) => Number(row.messageTimeCreated));
       const [oldestReturned, latestReturned] = timestamps.reduce(
         ([minimum, maximum], value) => [Math.min(minimum, value), Math.max(maximum, value)] as const,
         [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY] as const,
       );
 
       expect(result.truncated).toBe(true);
-      expect(result.records).toHaveLength(100_000);
+      expect(result.messages).toHaveLength(100_000);
       expect(latestReturned).toBe(latestAt);
       expect(oldestReturned).toBeGreaterThan(oldestAt);
     });

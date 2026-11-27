@@ -72,12 +72,13 @@ export function readClaudeHistoryTurn(row: JsonObject, at: string, fileSession: 
   const usage = jsonObject(message?.usage);
   if (!message || !usage) return null;
   const tokens = claudeTokens(usage);
-  if (!tokens) return null;
+  if (!tokens || Object.values(tokens).every((count) => count === 0)) return null;
   const session = firstString(row, ["sessionId"]);
   const sessionKey = session ? hashOpaque(`claude:${session}`) : fileSession;
   const messageId = firstString(message, ["id"]);
   const requestId = firstString(row, ["requestId", "request_id"]);
-  const event = messageId ? [requestId, messageId] : [sessionKey, firstString(row, ["uuid"]) ?? at];
+  const event = messageId ? ["message", messageId] : requestId
+    ? ["request", sessionKey, requestId] : ["event", sessionKey, firstString(row, ["uuid"]) ?? at];
   const turn: DurabilityTurn = { provider: "claude", model: modelIdentifier(message.model, "unknown"), sessionKey, at, tokens };
   return { key: hashOpaque(JSON.stringify(event)), turn };
 }

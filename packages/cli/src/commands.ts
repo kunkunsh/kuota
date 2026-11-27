@@ -20,6 +20,8 @@ import {
 import type { AgentUsageService } from "@kuota/agent-usage";
 import { storageCommand } from "./storage-command.js";
 import { durabilityCommands } from "./durability-commands.js";
+import { createCheckpointCommands } from "./checkpoint-commands.js";
+import { createCollectorCommand } from "./collector-commands.js";
 import { agentUsageCommands } from "./agent-usage-commands.js";
 import { historyCommands, type CliRuntime } from "./history-commands.js";
 import {
@@ -413,6 +415,8 @@ export async function runCli(
       }),
       storageCommand(output),
       ...durabilityCommands(output, runtime, (code) => { exitCode = code; }),
+      ...createCheckpointCommands(output, runtime, (code) => { exitCode = code; }),
+      createCollectorCommand(output, (code) => { exitCode = code; }),
       ...agentUsageCommands(output, agentUsageService, (code) => {
         exitCode = code;
       }),
