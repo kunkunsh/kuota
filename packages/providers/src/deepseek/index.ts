@@ -26,6 +26,7 @@ export const deepseekProvider = defineHttpProvider({
     const isAvailable = Boolean(data?.is_available);
     const balanceInfos = Array.isArray(data?.balance_infos) ? data.balance_infos : [];
 
+    if (!Array.isArray(data?.balance_infos) || balanceInfos.some((b: any) => !b || typeof b.currency !== "string" || !/^[A-Z]{3}$/.test(b.currency) || typeof b.total_balance !== "string" || !b.total_balance.trim() || !Number.isFinite(Number(b.total_balance)) || (b.granted_balance != null && !Number.isFinite(Number(b.granted_balance))) || (b.topped_up_balance != null && !Number.isFinite(Number(b.topped_up_balance))))) throw new Error("Invalid balance response");
     // DeepSeek returns both USD and CNY balances.
     // Parse all currencies and prioritize positive funded balance over empty/negative debt.
     const balances: QuotaBalanceItem[] = balanceInfos

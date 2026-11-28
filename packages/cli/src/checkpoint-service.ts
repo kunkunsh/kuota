@@ -1,3 +1,4 @@
+import { collectCredits } from "./credits-service.js";
 import {
   CAPABILITY_CATALOG, DURABILITY_PROVIDERS, capacityCheckpointId, compareCapability, evaluateCapacityDrift,
   type CapacityCheckpoint, type DriftBasis, type DurabilityInsights, type DurabilityProvider,
@@ -397,6 +398,8 @@ export async function takeCheckpoints({
   }
   requireAccess();
   const result = await ledger.append(candidates, requireAccess);
+  let creditState: "recorded" | "error" = "recorded";
+  try { await collectCredits(directory, now, requireAccess); } catch { requireAccess(); creditState = "error"; }
   let rollupFilesWritten = 0;
   let rollupState: "disabled" | "incomplete_sources" | "published" | "unchanged" = "disabled";
   if (publishRollup) {
@@ -413,7 +416,7 @@ export async function takeCheckpoints({
     }
   }
   return { schemaVersion: 1 as const, generatedAt: now.toISOString(), slot, ...result,
-    skipped: !!ifDue && result.written === 0 && candidates.length > 0, rollupFilesWritten, rollupState };
+    skipped: !!ifDue && result.written === 0 && candidates.length > 0, rollupFilesWritten, rollupState, creditState };
 }
 
 export function isCheckpointProvider(value: string): value is DurabilityProvider {

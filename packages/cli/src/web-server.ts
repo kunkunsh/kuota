@@ -1,3 +1,4 @@
+import { readCredits, recordCreditSnapshots } from "./credits-service.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Server } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -302,11 +303,11 @@ export async function createWebServer(
         const report = { ...data, insights: sidecar.insights };
         if (url.searchParams.get("format") === "html") {
           const download = url.searchParams.get("download") === "1";
-          const [checkpoints, drift, storage] = await Promise.all([
-            readCheckpoints({ since: days === "all" ? "all" : `${days}d` }), readDrift(), cachedStorage(),
+          const [checkpoints, drift, storage, credits] = await Promise.all([
+            readCheckpoints({ since: days === "all" ? "all" : `${days}d` }), readDrift(), cachedStorage(), readCredits(undefined, days === "all" ? "all" : `${days}d`),
           ]);
           if (!canReadDurability()) { reject(403, "DURABILITY_DISABLED"); return; }
-          const body = renderDurabilityHtml(report, { checkpoints: checkpoints.checkpoints, drift, storage });
+          const body = renderDurabilityHtml(report, { checkpoints: checkpoints.checkpoints, drift, storage, credits: credits.records });
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
@@ -555,11 +556,12 @@ export async function createWebServer(
 
         const ids = PROVIDER_METADATA.map((item) => item.id);
         const snapshots = await Effect.runPromise(readSnapshots(ids));
+        const creditFailed = await recordCreditSnapshots(snapshots).then(() => false, () => true);
         const envelope = {
           schemaVersion: 1,
           generatedAt: new Date().toISOString(),
           providers: snapshots,
-          errors: [],
+          errors: creditFailed ? [{ code: "CREDIT_HISTORY_WRITE_FAILED" }] : [],
         };
         const serialized = JSON.stringify(envelope);
         cachedEnvelope = { data: serialized, expiresAt: now + 15_000 };
@@ -628,6 +630,13 @@ export async function createWebServer(
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: String(err) }));
       }
+      return;
+    }
+
+    if (pathname === "/api/credits") {
+      if (req.method !== "GET") { res.writeHead(405, { Allow: "GET, OPTIONS", "Cache-Control": "no-store" }).end(); return; }
+      try { const result = await readCredits(undefined, url.searchParams.get("since") ?? "30d"); res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(result)); }
+      catch { res.writeHead(400, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: "INVALID_RANGE" })); }
       return;
     }
 

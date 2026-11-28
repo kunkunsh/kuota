@@ -1,3 +1,4 @@
+import { recordCreditSnapshots } from "./credits-service.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -68,6 +69,7 @@ export async function collectSnapshots(
       recordedAt,
     });
     try {
+      await recordCreditSnapshots([snapshot], directory, now);
       const result = await store.append(events);
       collected.push({ provider: snapshot.provider, status: snapshot.status, ...result });
     } catch {

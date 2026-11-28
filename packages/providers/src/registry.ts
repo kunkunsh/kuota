@@ -5,6 +5,7 @@ import {
   type ProviderId,
   type QuotaSnapshot,
 } from "@kuota/core";
+import { anthropicApiProvider } from "./anthropic-api/index.js";
 import { readCodex } from "./codex/index.js";
 import { readAntigravity } from "./antigravity/index.js";
 import { readClaude } from "./claude/index.js";
@@ -39,6 +40,7 @@ export interface ProviderMetadata {
 }
 
 export const PROVIDER_METADATA: readonly ProviderMetadata[] = [
+  { id: "anthropic-api", label: "Anthropic API", implemented: true, source: "anthropic-admin-cost-report", billingModel: "balance", category: "llm_api", envKeys: ["ANTHROPIC_ADMIN_KEY"] },
   {
     id: "codex",
     label: "OpenAI Codex",
@@ -185,6 +187,7 @@ export function builtInProviders(): QuotaProvider[] {
       billingModel: "hybrid",
       read: openrouterProvider.read,
     },
+    { id: "anthropic-api", label: "Anthropic API", billingModel: "balance", read: anthropicApiProvider.read },
     { id: "deepseek", label: "DeepSeek", billingModel: "balance", read: deepseekProvider.read },
     { id: "mimo", label: "Xiaomi MiMo", billingModel: "subscription", read: mimoProvider.read },
     { id: "kimi", label: "Moonshot Kimi", billingModel: "balance", read: kimiProvider.read },
@@ -210,6 +213,7 @@ export function readAll(
       return provider
         .read()
         .pipe(
+          Effect.timeout("10 seconds"),
           Effect.catchAllCause(() =>
             Effect.succeed(makeUnavailableSnapshot(id, "PROVIDER_FAILED")),
           ),

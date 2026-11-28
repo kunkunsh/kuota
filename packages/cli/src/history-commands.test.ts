@@ -249,3 +249,12 @@ describe("status --json stays schemaVersion 1", () => {
     expect(r.json.schemaVersion).toBe(1);
   });
 });
+
+it("returns recorded credits as JSON without provider credentials", async () => {
+  const { createCreditLedger } = await import("@kuota/history");
+  await createCreditLedger(dir).append([{ schemaVersion: 1, observedAt: new Date().toISOString(), provider: "kimi", accountLabel: "default", currency: "CNY", remaining: 25, granted: null, toppedUp: null, spend: null, expiresAt: null, source: "official", confidence: "high", status: "ok" }]);
+  const result = await run(["credits", "--json", "--since", "all"]);
+  expect(result.code).toBe(0);
+  expect(result.json.records[0].remaining).toBe(25);
+  expect(result.stdout.join()).not.toContain("test-secret");
+});

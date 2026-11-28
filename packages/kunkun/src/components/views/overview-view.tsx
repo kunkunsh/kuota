@@ -1,4 +1,5 @@
 import * as React from "react";
+import { CreditsSection } from "./credits-section.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
 import { Badge } from "../ui/badge.js";
 import { PacedProgress } from "../paced-progress.js";
@@ -487,6 +488,7 @@ export function OverviewView({
 
   return (
     <div className="flex flex-col space-y-4">
+      <CreditsSection />
       {/* Header bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">

@@ -1,6 +1,6 @@
 // Renders the self-contained, offline Drive export.
-import type { AgentTokens, DurabilityReportWithInsights } from "@kuota/core";
-import { reportStyle, type ChartInputs } from "@kuota/charts";
+import type { CreditRecord, AgentTokens, DurabilityReportWithInsights } from "@kuota/core";
+import { creditsHtml, reportStyle, type ChartInputs } from "@kuota/charts";
 import { capabilitySection, durabilityEvidenceStyles, provenanceSection } from "./durability-evidence-html.js";
 import { escape, offlineCharts, offlineControls, offlineKpis, offlineRuntime } from "./durability-charts-html.js";
 
@@ -97,7 +97,7 @@ function insightsSection(report: DurabilityReportWithInsights): string {
 }
 
 export function renderDurabilityHtml(report: DurabilityReportWithInsights,
-  options: Omit<ChartInputs, "report"> & { archiveMonth?: string; closedArchiveMonth?: string } = {}): string {
+  options: Omit<ChartInputs, "report"> & { archiveMonth?: string; closedArchiveMonth?: string; credits?: readonly CreditRecord[] } = {}): string {
   const { timezone } = report;
   const inputs: ChartInputs = { report: {
     timezone, from: report.from, generatedAt: report.generatedAt, daily: report.daily, models: report.models,
@@ -143,6 +143,7 @@ export function renderDurabilityHtml(report: DurabilityReportWithInsights,
     ${offlineControls(inputs)}
     ${offlineKpis(report)}
     ${offlineCharts(inputs, dailyExplorer(report))}
+    ${creditsHtml(options.credits ?? [])}
     ${capabilitySection(report, view)}
     ${provenanceSection(report, view)}
     <div class="caveat">${escape(report.multiMachineCaveat)}</div>

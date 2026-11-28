@@ -122,7 +122,7 @@ describe("Provider Adapter Abstraction", () => {
     expect(snapshot.provider).toBe("openrouter");
     expect(snapshot.status).toBe("ok");
     expect(snapshot.billingModel).toBe("hybrid");
-    expect(snapshot.balance?.balances[0]?.totalBalance).toBe(15.5); // 20 - 4.5
+    expect(snapshot.balance?.balances).toEqual([]); // Key limits are not wallet balances.
     expect(snapshot.balance?.usage).toBe(4.5);
     expect(snapshot.windows[0]?.windowId).toBe("free_tier_daily");
     expect(snapshot.windows[0]?.usedPercent).toBe(15);
@@ -147,4 +147,12 @@ describe("Provider Adapter Abstraction", () => {
     expect(snapshot.status).toBe("ok");
     expect(snapshot.balance?.balances[0]?.totalBalance).toBe(42.0);
   });
+});
+
+it("rejects a custom balance response with no numeric balance", async () => {
+  const provider = createCustomProvider({ id: "empty_balance", label: "Empty", baseUrl: "https://example.invalid", billingModel: "balance", currency: "USD" });
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => new Response("{}");
+  try { expect(await Effect.runPromiseExit(provider.read())).toMatchObject({ _tag: "Failure" }); }
+  finally { globalThis.fetch = previous; }
 });

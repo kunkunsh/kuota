@@ -43,6 +43,8 @@ export interface LedgerSyncConfig {
 
 export interface KuotaConfigFile {
   version: number;
+  importOpenCodeKeys?: boolean;
+  creditGrants?: { provider: string; accountLabel: string; currency: string; amount: number; day: number; timezone: string }[];
   keys: Record<string, string>;
   endpoints?: Record<string, string>;
   visibility: Record<string, boolean>;
@@ -390,6 +392,8 @@ export function readConfigFile(path: string): KuotaConfigFile {
           typeof data.version === "number" && Number.isSafeInteger(data.version) && data.version > 0
             ? data.version
             : 1,
+        ...(data.importOpenCodeKeys === true ? { importOpenCodeKeys: true } : {}),
+        ...(Array.isArray(data.creditGrants) ? { creditGrants: data.creditGrants.filter((r): r is NonNullable<KuotaConfigFile["creditGrants"]>[number] => isRecord(r) && typeof r.provider === "string" && /^[a-z0-9_-]{1,64}$/.test(r.provider) && typeof r.accountLabel === "string" && /^[a-zA-Z0-9._ -]{1,64}$/.test(r.accountLabel) && typeof r.currency === "string" && /^[A-Z]{3}$/.test(r.currency) && typeof r.amount === "number" && Number.isFinite(r.amount) && r.amount >= 0 && typeof r.day === "number" && Number.isInteger(r.day) && r.day >= 1 && r.day <= 28 && typeof r.timezone === "string") } : {}),
         keys: stringRecord(data.keys),
         endpoints: stringRecord(data.endpoints),
         visibility: booleanRecord(data.visibility),
@@ -476,6 +480,8 @@ export async function writeConfigFile(
 
   const updated: KuotaConfigFile = {
     version: 1,
+    ...((config.importOpenCodeKeys ?? current.importOpenCodeKeys) !== undefined ? { importOpenCodeKeys: config.importOpenCodeKeys ?? current.importOpenCodeKeys } : {}),
+    ...((config.creditGrants ?? current.creditGrants) ? { creditGrants: config.creditGrants ?? current.creditGrants } : {}),
     keys: { ...current.keys, ...config.keys },
     endpoints: { ...current.endpoints, ...config.endpoints },
     visibility: { ...current.visibility, ...config.visibility },
