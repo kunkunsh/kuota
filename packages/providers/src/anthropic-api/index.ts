@@ -2,7 +2,7 @@
 import { defineHttpProvider } from "../adapter.js";
 export const anthropicApiProvider = defineHttpProvider({
   id: "anthropic-api", label: "Anthropic API", defaultBillingModel: "balance", category: "llm_api",
-  envKeys: ["ANTHROPIC_ADMIN_KEY"], defaultBaseUrl: "https://api.anthropic.com/v1", docUrl: "https://platform.claude.com/docs/en/manage-claude/usage-cost-api",
+  envKeys: ["ANTHROPIC_ADMIN_KEY", "ANTHROPIC_API_KEY"], defaultBaseUrl: "https://api.anthropic.com/v1", docUrl: "https://platform.claude.com/docs/en/manage-claude/usage-cost-api",
   fetchSnapshot: async ({ apiKey, baseUrl, fetch }) => {
     const now = new Date();
     const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
