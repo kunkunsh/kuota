@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { translations, type Language } from "./i18n.js";
+import { translations, normalizeLanguage } from "./i18n.js";
 
 describe("i18n translations", () => {
   it("provides comprehensive translations for English and Chinese", () => {
@@ -13,6 +13,7 @@ describe("i18n translations", () => {
     const enKeys = Object.keys(translations.en).sort();
     const zhKeys = Object.keys(translations.zh).sort();
 
+    expect(zhKeys).toEqual(enKeys);
     for (const key of enKeys) {
       expect(translations.zh[key]).toBeDefined();
       expect(typeof translations.zh[key]).toBe("string");
@@ -25,5 +26,11 @@ describe("i18n translations", () => {
     expect(translations.zh["update.up_to_date"]).toBe("已是最新版本");
     expect(translations.zh["pacing.overspent"]).toBe("消耗过快");
     expect(translations.zh["pacing.on_pace"]).toBe("节奏良好");
+  });
+});
+
+describe("locale normalization", () => {
+  it.each([ ["zh-CN", "zh"], ["zh-Hans", "zh"], ["zh-TW", "zh"], ["zh-Hant", "zh"], ["en-US", "en"], ["fr", null] ])("normalizes %s", (input, expected) => {
+    expect(normalizeLanguage(input)).toBe(expected);
   });
 });

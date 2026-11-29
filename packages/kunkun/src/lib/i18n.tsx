@@ -4,6 +4,11 @@ import { cn } from "./utils.js";
 
 export type Language = "en" | "zh";
 
+export function normalizeLanguage(locale: string | null | undefined): Language | null {
+  const primary = locale?.trim().toLowerCase().split("-")[0];
+  return primary === "en" || primary === "zh" ? primary : null;
+}
+
 export interface I18nContextValue {
   lang: Language;
   setLang: (lang: Language) => void;
@@ -231,9 +236,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       if (stored === "en" || stored === "zh") {
         return stored;
       }
-      if (navigator.language?.toLowerCase().startsWith("zh")) {
-        return "zh";
-      }
+      return normalizeLanguage(navigator.language) ?? "en";
     } catch {
       // ignore storage access errors
     }
