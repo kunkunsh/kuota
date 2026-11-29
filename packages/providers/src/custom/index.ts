@@ -21,12 +21,13 @@ export function createCustomProvider(config: CustomProviderConfig) {
     id: config.id,
     label: config.label,
     defaultBillingModel: config.billingModel,
+    billingModel: config.billingModel,
     category: "llm_api" as const,
     envKeys: [] as const,
     defaultBaseUrl: config.baseUrl,
     read: () =>
       Effect.tryPromise({
-        try: async () => {
+        try: async (signal) => {
           const headers: Record<string, string> = {
             Accept: "application/json",
             ...config.headers,
@@ -35,7 +36,7 @@ export function createCustomProvider(config: CustomProviderConfig) {
             headers.Authorization = `Bearer ${config.apiKey}`;
           }
 
-          const res = await fetch(config.baseUrl, { headers });
+          const res = await fetch(config.baseUrl, { headers, signal });
           if (!res.ok) {
             return redactSnapshot({
               provider: config.id,
@@ -54,7 +55,9 @@ export function createCustomProvider(config: CustomProviderConfig) {
           let balance: QuotaBalance | null = null;
 
           if (config.billingModel === "balance") {
-            const num = parseFloat(data?.balance ?? data?.total_balance ?? data?.total ?? 0);
+            const raw: unknown = data?.balance ?? data?.total_balance ?? data?.total;
+            const num = typeof raw === "number" || typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+            if (!Number.isFinite(num)) throw new Error("Invalid balance response");
             balance = {
               balances: [
                 {

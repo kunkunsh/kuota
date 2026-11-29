@@ -1,5 +1,5 @@
 import { defineHttpProvider } from "../adapter.js";
-import type { QuotaBalanceItem, QuotaWindow } from "@kuota/core";
+import type { QuotaWindow } from "@kuota/core";
 
 export const openaiProvider = defineHttpProvider({
   id: "openai",
@@ -58,7 +58,7 @@ export const openaiProvider = defineHttpProvider({
     try {
       const now = new Date();
       const monthStart = Math.floor(
-        new Date(now.getFullYear(), now.getMonth(), 1).getTime() / 1000,
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) / 1000,
       );
       const costsRes = await fetch(
         `https://api.openai.com/v1/organization/costs?start_time=${monthStart}&limit=31`,
@@ -66,17 +66,18 @@ export const openaiProvider = defineHttpProvider({
       );
 
       if (costsRes.ok) {
-        hasAdminScope = true;
-        const costsData = (await costsRes.json().catch(() => ({}))) as any;
-        if (Array.isArray(costsData?.data)) {
-          for (const bucket of costsData.data) {
-            for (const r of bucket.results || []) {
-              if (typeof r.amount?.value === "number") {
-                monthSpend += r.amount.value;
-              }
-            }
+        const costsData: unknown = await costsRes.json();
+        if (!costsData || typeof costsData !== "object" || !("data" in costsData) || !Array.isArray(costsData.data) || ("has_more" in costsData && costsData.has_more !== false)) throw new Error("Invalid costs response");
+        let total = 0;
+        for (const bucket of costsData.data) {
+          if (!bucket || typeof bucket !== "object" || !("results" in bucket) || !Array.isArray(bucket.results)) throw new Error("Invalid cost bucket");
+          for (const item of bucket.results) {
+            if (!item || typeof item !== "object" || !("amount" in item) || !item.amount || typeof item.amount !== "object" || !("value" in item.amount) || typeof item.amount.value !== "number" || !Number.isFinite(item.amount.value) || !("currency" in item.amount) || item.amount.currency !== "usd") throw new Error("Invalid cost amount");
+            total += item.amount.value;
           }
         }
+        monthSpend = total;
+        hasAdminScope = true;
       } else if (costsRes.status === 403) {
         hasAdminScope = false;
       }
@@ -109,18 +110,6 @@ export const openaiProvider = defineHttpProvider({
       }
     }
 
-    const balances: QuotaBalanceItem[] = hasAdminScope
-      ? [
-          {
-            currency: "USD",
-            totalBalance: 0,
-            usage: monthSpend,
-            grantedBalance: 0,
-            toppedUpBalance: 0,
-          },
-        ]
-      : [];
-
     const windows: QuotaWindow[] = [];
     if (hasAdminScope && tokens7d > 0) {
       windows.push({
@@ -134,7 +123,7 @@ export const openaiProvider = defineHttpProvider({
     return {
       status: "ok",
       source: "api.openai.com",
-      balance: balances.length > 0 ? { balances } : null,
+      balance: hasAdminScope ? { balances: [], usage: monthSpend } : null,
       windows,
       errorCode: hasAdminScope ? null : "SCOPE_USAGE_READ_REQUIRED",
     };

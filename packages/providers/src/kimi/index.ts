@@ -24,9 +24,11 @@ export const kimiProvider = defineHttpProvider({
     const json = (await res.json()) as any;
     const data = json?.data ?? {};
 
-    const available = parseFloat(data.available_balance) || 0;
-    const voucher = parseFloat(data.voucher_balance) || 0;
-    const cash = parseFloat(data.cash_balance) || 0;
+    const amount = (value: unknown) => typeof value === "number" || typeof value === "string" && value.trim() ? Number(value) : NaN;
+    const available = amount(data.available_balance);
+    const voucher = data.voucher_balance == null ? undefined : amount(data.voucher_balance);
+    const cash = data.cash_balance == null ? undefined : amount(data.cash_balance);
+    if (!Number.isFinite(available) || voucher !== undefined && !Number.isFinite(voucher) || cash !== undefined && !Number.isFinite(cash)) throw new Error("Invalid balance response");
 
     return {
       status: "ok",

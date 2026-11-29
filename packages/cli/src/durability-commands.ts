@@ -1,3 +1,4 @@
+import { readCredits } from "./credits-service.js";
 // Exposes local analysis and writes the JSON and offline HTML report exports.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -289,18 +290,19 @@ export function durabilityCommands(output: CliOutput, runtime: CliRuntime, setEx
           output.writeStdout("Durability archive is current.");
           return;
         }
-        const [analysis, sidecar, checkpoints, drift, storage] = await Promise.all([
+        const [analysis, sidecar, checkpoints, drift, storage, credits] = await Promise.all([
           loadDurability(count, { directory: runtime.directory, now }),
           loadDurabilityInsights(customInsights ?? defaultInsightsPath(runtime.directory)),
           readCheckpoints({ directory: runtime.directory, now, since: count === "all" ? "all" : `${count}d` }),
           readDrift({ directory: runtime.directory, now }),
           readSessionStorage().catch(() => undefined),
+          readCredits(runtime.directory, count === "all" ? "all" : `${count}d`),
         ]);
         if (sidecar.state === "invalid" || (customInsights && sidecar.state === "missing")) {
           output.writeStderr("Could not load AI insights. Exporting deterministic metrics.");
         }
         const report = { ...analysis, insights: sidecar.insights, drift };
-        const renderOptions = { checkpoints: checkpoints.checkpoints, drift, storage };
+        const renderOptions = { checkpoints: checkpoints.checkpoints, drift, storage, credits: credits.records };
         if (options.html && !dailyRoot && !directory && !jsonOut && !htmlOut) {
           output.writeStdout(renderDurabilityHtml(report, renderOptions));
           return;

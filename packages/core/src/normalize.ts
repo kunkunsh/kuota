@@ -104,10 +104,10 @@ export function redactSnapshot(input: Record<string, unknown>): QuotaSnapshot {
     if (Array.isArray(rawBal.balances)) {
       balance = {
         balances: rawBal.balances
-          .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === "object"))
+          .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === "object" && typeof b.totalBalance === "number" && Number.isFinite(b.totalBalance) && typeof b.currency === "string" && /^[A-Z]{3}$/.test(b.currency)))
           .map((b) => ({
             currency: String(b.currency || "USD"),
-            totalBalance: Number(b.totalBalance) || 0,
+            totalBalance: Number(b.totalBalance),
             grantedBalance: b.grantedBalance != null ? Number(b.grantedBalance) : undefined,
             toppedUpBalance: b.toppedUpBalance != null ? Number(b.toppedUpBalance) : undefined,
           })),

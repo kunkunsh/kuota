@@ -379,3 +379,28 @@ export function LanguageSegmentedSelector({ className }: { className?: string })
     </div>
   );
 }
+
+translations.en["credits.title"] = "Credits & Wallets";
+translations.en["credits.empty"] = "No credit history yet.";
+translations.zh["credits.title"] = "额度与钱包";
+translations.zh["credits.empty"] = "暂无额度历史。";
+translations.en["credits.expiry"] = "Expiry";
+translations.en["credits.rate"] = "Spend rate";
+translations.en["credits.exhaustion"] = "Projected exhaustion";
+translations.en["credits.unused"] = "projected unused at expiry";
+translations.zh["credits.expiry"] = "到期";
+translations.zh["credits.rate"] = "消耗速率";
+translations.zh["credits.exhaustion"] = "预计耗尽";
+translations.zh["credits.unused"] = "预计到期时未使用";
+translations.en["credits.error"] = "Could not read balance";
+translations.en["credits.unavailable"] = "Balance unavailable via API";
+translations.zh["credits.error"] = "无法读取余额";
+translations.zh["credits.unavailable"] = "API 无法提供余额";
+translations.en["credits.estimated"] = "estimated";
+translations.en["credits.official"] = "official";
+translations.zh["credits.estimated"] = "估算";
+translations.zh["credits.official"] = "官方";
+translations.en["credits.grant"] = "Grant";
+translations.zh["credits.grant"] = "额度发放";
+translations.en["credits.projected"] = "Projected expiry cliff";
+translations.zh["credits.projected"] = "预计到期归零";

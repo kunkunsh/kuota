@@ -13,6 +13,8 @@ Use the installed `~/.local/bin/kuota` if the CLI is absent from PATH.
 kuota durability --days 90 --json
 kuota durability --days all --json
 kuota storage --json
+kuota credits --json
+kuota credits --since 90d --json
 kuota checkpoint list --since 30d --json
 kuota drift --json
 kuota collector status
@@ -20,6 +22,8 @@ kuota report --days 7 --out /path/to/reports
 kuota report --days 7 --html > quota-durability-dashboard.html
 kuota web --durability
 ```
+
+`GET /api/credits?since=30d` reads local credit observations; `since=all` reads all retained observations. Credits & Wallets on Overview separates currencies. These records contain no credentials. An unavailable balance is not zero; estimated grant balances depend on the configured grant and reported spend. The legacy OpenCode `auth.json` import requires `"importOpenCodeKeys": true` in Kuota config; it does not import OAuth or newer OpenCode database credentials. Anthropic costs require `ANTHROPIC_ADMIN_KEY`; OpenRouter prepaid balance requires `OPENROUTER_MANAGEMENT_KEY`; xAI prepaid balance requires both `XAI_MANAGEMENT_KEY` and `XAI_TEAM_ID`. Do not include key values in reports. Configure rules in `~/.kuota/config.json` under `creditGrants`, for example `[{"provider":"anthropic-api","accountLabel":"default","currency":"USD","amount":200,"day":1,"timezone":"UTC"}]`. Cost-derived estimates currently require a UTC day-1 rule; other timezone-aware rules record the grant and expiry with an unavailable balance until a matching-period spend source is available.
 
 Open **Durability & ROI** in the local Web App. Select 7, 30, 90 days or all history. Select a daily bar or date for model counters and quota snapshots. Use the reset chart’s range slider to zoom and hover the markers to see their source. **Export Drive HTML** keeps the charts and drill-down available offline. `GET /api/durability?days=7` returns schema version 2 and includes the optional pricing sidecar. Pass `days=all` for all available records. The newest day can change as sessions continue.
 
@@ -38,7 +42,9 @@ For the 23:30 digest, run `kuota drift --json` and summarize each weekly pool’
 
 ## Inspect session disk footprint
 
-Open **Session Storage & Footprint** under **Durability & ROI**, then select **Full storage inventory** for the directory table. `GET /api/storage` and `kuota storage --json` return the same inventory. It includes allocated blocks, logical bytes, file counts, and Codex session months. Worktree and support data are labeled alongside session files. A directly linked inventory root is labeled, and nested links or mounts are skipped. Hard-linked file blocks are counted once.
+Open **Session Storage & Footprint** under **Durability & ROI**, then select **Full storage inventory** for the directory table. `GET /api/storage` and `kuota storage --json
+kuota credits --json
+kuota credits --since 90d --json` return the same inventory. It includes allocated blocks, logical bytes, file counts, and Codex session months. Worktree and support data are labeled alongside session files. A directly linked inventory root is labeled, and nested links or mounts are skipped. Hard-linked file blocks are counted once.
 
 ## Interpret the evidence
 

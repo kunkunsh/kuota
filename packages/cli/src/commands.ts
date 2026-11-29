@@ -1,3 +1,4 @@
+import { readCredits, recordCreditSnapshots } from "./credits-service.js";
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
 import { Command, Options } from "@effect/cli";
@@ -116,6 +117,11 @@ export async function runCli(
     providersArg ? readAll(ids, providers) : readAllWithAccounts(ids, providers);
   let exitCode = 0;
 
+  const credits = Command.make("credits", { json: Options.boolean("json"), since: Options.withDefault(Options.text("since"), "30d") }, ({ json, since }) => Effect.promise(async () => {
+    try { const result = await readCredits(runtime.directory, since); output.writeStdout(json ? JSON.stringify(result) : result.records.map((r) => `${r.observedAt} ${r.provider} ${r.currency ?? ""} ${r.remaining ?? r.status}`).join("\n") || "No credit observations."); }
+    catch { exitCode = 2; output.writeStderr("Invalid credits range."); }
+  }));
+
   const status = Command.make(
     "status",
     { provider: Options.optional(Options.text("provider")), json: Options.boolean("json") },
@@ -133,8 +139,10 @@ export async function runCli(
           ? [selector as ProviderId]
           : PROVIDER_METADATA.map((item) => item.id);
         const snapshots = yield* readSnapshots(ids);
-        if (json) output.writeStdout(JSON.stringify(envelope(snapshots)));
-        else output.writeStdout(snapshots.map(showHuman).join("\n"));
+        const creditFailed = yield* Effect.promise(() => recordCreditSnapshots(snapshots, runtime.directory).then(() => false, () => true));
+        if (creditFailed) exitCode = 1;
+        if (json) output.writeStdout(JSON.stringify(envelope(snapshots, creditFailed ? [{ code: "CREDIT_HISTORY_WRITE_FAILED" }] : [])));
+        else { output.writeStdout(snapshots.map(showHuman).join("\n")); if (creditFailed) output.writeStderr("Credit history could not be saved."); }
       }),
   );
 
@@ -403,6 +411,7 @@ export async function runCli(
   ).pipe(
     Command.withSubcommands([
       status,
+      credits,
       aggregate,
       prompt,
       providerList,

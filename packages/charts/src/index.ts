@@ -5,3 +5,5 @@ export * from "./view-model.js";
 export * from "./runtime.js";
 export type { ChartOption } from "./options/types.js";
 export { reportStyle } from "./report-style.js";
+
+export * from "./credits.js";

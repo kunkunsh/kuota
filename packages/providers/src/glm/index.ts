@@ -20,7 +20,9 @@ export const glmProvider = defineHttpProvider({
 
       if (res.ok) {
         const json = (await res.json()) as any;
-        const total = parseFloat(json?.total_balance ?? json?.balance ?? 0);
+        const raw: unknown = json?.total_balance ?? json?.balance;
+        const total = typeof raw === "number" || typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+        if (!Number.isFinite(total)) throw new Error("Invalid balance response");
         return {
           status: "ok",
           source: "open.bigmodel.cn",
@@ -42,11 +44,9 @@ export const glmProvider = defineHttpProvider({
     }
 
     return {
-      status: "ok",
+      status: "unavailable",
       source: "open.bigmodel.cn",
-      balance: {
-        balances: [{ currency: "CNY", totalBalance: 0 }],
-      },
+      balance: null,
       windows: [],
     };
   },

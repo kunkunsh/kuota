@@ -10,6 +10,7 @@ import {
   redactSnapshot,
 } from "@kuota/core";
 
+import { readOpenCodeKeys } from "./opencode-auth.js";
 import { readConfigSync, readKeychainPassword } from "./config.js";
 
 export interface ProviderContext {
@@ -74,9 +75,10 @@ export function defineHttpProvider(options: DefineHttpProviderOptions): Provider
     docUrl: options.docUrl,
     read: (ctx?: ProviderContext) =>
       Effect.tryPromise({
-        try: async () => {
+        try: async (signal) => {
           const env = ctx?.env ?? process.env;
-          const fetchFn = ctx?.fetch ?? globalThis.fetch;
+          const baseFetch = ctx?.fetch ?? globalThis.fetch;
+          const fetchFn: typeof fetch = (input, init) => baseFetch(input, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal });
           const localConfig = readConfigSync();
 
           // 1. Resolve API Key (explicit arg -> env -> config.json -> guarded async Keychain)
@@ -96,6 +98,7 @@ export function defineHttpProvider(options: DefineHttpProviderOptions): Provider
               apiKey = configKey.trim();
             }
           }
+          if (!apiKey && localConfig.importOpenCodeKeys === true) apiKey = readOpenCodeKeys(env)[options.id];
           // Never auto-probe macOS Keychain in background; only query if caller explicitly opts in.
           if (!apiKey && ctx?.readKeychain === true) {
             const keychainKey = await readKeychainPassword(options.id);

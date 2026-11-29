@@ -1,3 +1,5 @@
+import { createCreditLedger } from "@kuota/history";
+import { applyGrantRule, creditsFromSnapshot, grantSpend } from "./credits-service.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Command, Options } from "@effect/cli";
@@ -15,7 +17,7 @@ import {
 } from "@kuota/core";
 import { createLocalJsonlJournal, defaultHistoryDirectory, localJournalDeviceId } from "@kuota/history";
 import {
-  PROVIDER_METADATA, isProviderId, readAll, readAntigravity, readClaude,
+  PROVIDER_METADATA, isProviderId, readAll, readAntigravity, readClaude, readConfigSync,
   readLatestCodexSessionRateLimits, type QuotaProvider,
 } from "@kuota/providers";
 
@@ -114,7 +116,8 @@ export function historyCommands(
         if (!once && !daemon) return fail(asJson, "ONCE_REQUIRED");
         const selected = provSelector(p, asJson);
         if (selected === "bad") return;
-        const probes = zeroToken ? zeroTokenProviders : providers;
+        const creditIds = new Set([...PROVIDER_METADATA, ...providers].filter((m) => m.billingModel === "balance" || m.billingModel === "hybrid").map((m) => m.id));
+        const probes = zeroToken ? [...zeroTokenProviders, ...providers.filter((item) => creditIds.has(item.id))] : providers;
         if (zeroToken && selected && !probes.some((probe) => probe.id === selected))
           return fail(asJson, "PROVIDER_NOT_ZERO_TOKEN");
         const ids = selected ? [selected] : (zeroToken ? probes : PROVIDER_METADATA).map((m) => m.id);
@@ -140,6 +143,16 @@ export function historyCommands(
               recordedAt,
             });
             try {
+              if (creditIds.has(snapshot.provider)) {
+                const rules = readConfigSync().creditGrants?.filter((r) => r.provider === snapshot.provider) ?? [];
+                const estimates = rules.flatMap((rule) => {
+                  try {
+                    const spend = grantSpend(snapshot, rule, rules);
+                    return [applyGrantRule(rule, spend, now())];
+                  } catch { return []; }
+                });
+                await createCreditLedger(directory).append([...creditsFromSnapshot(snapshot), ...estimates]);
+              }
               const result = await store.append(events);
               collected.push({ provider: snapshot.provider, status: snapshot.status, ...result });
             } catch {
