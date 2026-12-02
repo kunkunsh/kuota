@@ -1,13 +1,14 @@
 import * as React from "react";
 import { Globe } from "lucide-react";
 import { cn } from "./utils.js";
+import {
+  normalizeLanguage,
+  readInitialHostLocale,
+  subscribeKunkunLocaleChanges,
+  type Language,
+} from "./kunkun-locale.js";
 
-export type Language = "en" | "zh";
-
-export function normalizeLanguage(locale: string | null | undefined): Language | null {
-  const primary = locale?.trim().toLowerCase().split("-")[0];
-  return primary === "en" || primary === "zh" ? primary : null;
-}
+export { normalizeLanguage, type Language };
 
 export interface I18nContextValue {
   lang: Language;
@@ -230,13 +231,17 @@ const I18nContext = React.createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = React.useState<Language>(() => {
+    const hostLocale = readInitialHostLocale();
+    if (hostLocale) {
+      return hostLocale;
+    }
     if (typeof window === "undefined") return "en";
     try {
       const stored = localStorage.getItem(STORAGE_KEY) as Language | null;
       if (stored === "en" || stored === "zh") {
         return stored;
       }
-      return normalizeLanguage(navigator.language) ?? "en";
+      return typeof navigator !== "undefined" ? (normalizeLanguage(navigator.language) ?? "en") : "en";
     } catch {
       // ignore storage access errors
     }
@@ -262,6 +267,12 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       document.documentElement.lang = lang;
     }
   }, [lang]);
+
+  React.useEffect(() => {
+    return subscribeKunkunLocaleChanges((nextLang) => {
+      setLang(nextLang);
+    });
+  }, [setLang]);
 
   const t = React.useCallback(
     (key: string, fallback?: string): string => {
