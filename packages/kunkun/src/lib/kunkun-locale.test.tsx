@@ -9,6 +9,29 @@ import {
 } from "./kunkun-locale.js";
 
 /**
+ * Stand-in for the Kunkun SDK frame bridge (`@kunkunsh/api/frame`). The real module is
+ * only present when kuota is embedded in kunkun-v2.1; standalone builds alias it to a stub.
+ */
+const frameBridge = vi.hoisted(() => {
+  const listeners = new Set<(payload: unknown) => void>();
+  const events = {
+    on: vi.fn((event: string, listener: (payload: unknown) => void) => {
+      if (event === "locale.changed") listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }),
+    off: vi.fn(),
+  };
+  return { listeners, events, connectHost: vi.fn(async () => ({})) };
+});
+
+vi.mock("@kunkunsh/api/frame", () => ({
+  connectHost: frameBridge.connectHost,
+  events: frameBridge.events,
+}));
+
+/**
  * Minimal DOM + Window harness for mounting React 19 (`createRoot` + `act`)
  * in Vitest's Node environment without pulling in jsdom/happy-dom.
  */
@@ -498,7 +521,7 @@ describe("I18nProvider host locale integration", () => {
     expect(listeners.size).toBe(0);
   });
 
-  it("handles iframe embedding gracefully when @kunkunsh/api/frame is unavailable", async () => {
+  it("does not emit a locale on embedding until the host sends one", async () => {
     const windowTarget = new EventTarget() as EventTarget & Record<string, unknown>;
     windowTarget.parent = {}; // Simulate window.parent !== window
     vi.stubGlobal("window", windowTarget);
@@ -506,10 +529,71 @@ describe("I18nProvider host locale integration", () => {
     const onLocale = vi.fn();
     const unsubscribe = subscribeKunkunLocaleChanges(onLocale);
 
-    // Allow microtasks from dynamic import attempt to settle without throwing
+    // Allow microtasks from the frame bridge import to settle without throwing
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(onLocale).not.toHaveBeenCalled();
 
     unsubscribe();
+  });
+});
+
+describe("subscribeKunkunLocaleChanges embedded Kunkun frame bridge", () => {
+  function embedInIframe(): EventTarget & Record<string, unknown> {
+    const windowTarget = new EventTarget() as EventTarget & Record<string, unknown>;
+    windowTarget.parent = {}; // Simulate window.parent !== window
+    vi.stubGlobal("window", windowTarget);
+    return windowTarget;
+  }
+
+  beforeEach(() => {
+    frameBridge.listeners.clear();
+    vi.clearAllMocks();
+  });
+
+  it("calls connectHost without theme takeover and follows locale.changed from the host bus", async () => {
+    embedInIframe();
+
+    const onLocale = vi.fn();
+    const unsubscribe = subscribeKunkunLocaleChanges(onLocale);
+
+    await vi.waitFor(() => expect(frameBridge.listeners.size).toBe(1));
+    expect(frameBridge.connectHost).toHaveBeenCalledWith({ applyTheme: false });
+    expect(frameBridge.events.on).toHaveBeenCalledWith("locale.changed", expect.any(Function));
+
+    for (const listener of frameBridge.listeners) {
+      listener({ name: "locale.changed", payload: { locale: "zh-CN" } });
+    }
+    expect(onLocale).toHaveBeenCalledWith("zh");
+
+    unsubscribe();
+    expect(frameBridge.listeners.size).toBe(0);
+  });
+
+  it("keeps following locale.changed when the stub bridge exports no connectHost", async () => {
+    vi.resetModules();
+    vi.doMock("@kunkunsh/api/frame", () => ({
+      connectHost: undefined,
+      events: frameBridge.events,
+    }));
+    try {
+      const locale = await import("./kunkun-locale.js");
+      embedInIframe();
+
+      const onLocale = vi.fn();
+      const unsubscribe = locale.subscribeKunkunLocaleChanges(onLocale);
+
+      await vi.waitFor(() => expect(frameBridge.listeners.size).toBe(1));
+      expect(frameBridge.connectHost).not.toHaveBeenCalled();
+
+      for (const listener of frameBridge.listeners) {
+        listener({ locale: "en-US" });
+      }
+      expect(onLocale).toHaveBeenCalledWith("en");
+
+      unsubscribe();
+    } finally {
+      vi.doUnmock("@kunkunsh/api/frame");
+      vi.resetModules();
+    }
   });
 });

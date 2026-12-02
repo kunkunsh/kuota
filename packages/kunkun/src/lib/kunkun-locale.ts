@@ -21,7 +21,6 @@ interface FrameModule {
 
 const LOCALE_EVENT_NAME = "locale.changed";
 const CUSTOM_LOCALE_EVENT_NAME = "kunkun:locale.changed";
-const FRAME_MODULE_SPECIFIER: string = "@kunkunsh/api/frame";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -227,7 +226,9 @@ export function subscribeKunkunLocaleChanges(onLocale: (lang: Language) => void)
   if (isEmbeddedIframe() && !isTauri()) {
     void (async () => {
       try {
-        const mod = (await import(/* @vite-ignore */ FRAME_MODULE_SPECIFIER)) as FrameModule;
+        // Literal specifier on purpose: vite.config.ts aliases it (SDK frame when embedded,
+        // stub when standalone). A variable specifier is left as a bare import in dist/.
+        const mod = (await import("@kunkunsh/api/frame")) as FrameModule;
         if (disposed || !mod) return;
         if (typeof mod.connectHost === "function") {
           await mod.connectHost({ applyTheme: false });
