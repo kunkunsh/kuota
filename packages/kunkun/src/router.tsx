@@ -33,7 +33,11 @@ import type {
   QuotaSnapshot,
 } from "@kuota/core";
 import { OverviewView } from "./components/views/overview-view.js";
-import { HistoryView } from "./components/views/history-view.js";
+import {
+  HistoryView,
+  type HistoryForecastMode,
+  type HistoryRange,
+} from "./components/views/history-view.js";
 import { ProviderDetailView } from "./components/views/provider-detail-view.js";
 import { ConnectionsView } from "./components/views/connections-view.js";
 import { DurabilityView } from "./components/views/durability-view.js";
@@ -68,6 +72,12 @@ export interface KuotaRouterContext {
   snapshots: readonly QuotaSnapshot[];
   historyEvents: readonly QuotaHistoryEventV1[];
   forecasts: readonly QuotaForecastV1[];
+  historyRange?: HistoryRange;
+  forecastMode?: HistoryForecastMode;
+  onHistoryQueryChange?: (query: {
+    range: HistoryRange;
+    mode: HistoryForecastMode;
+  }) => void | Promise<void>;
   series: Readonly<Record<string, readonly number[]>>;
   statusError?: string | null;
   now: Date;
@@ -117,19 +127,9 @@ function DashboardLayout() {
   const ctx = useKuotaRouterContext();
   const routerState = useRouterState();
   const currentPath = routerState.location.pathname;
-  const { t } = useI18n();
-
-  const handleStartDragging = React.useCallback(async (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("button, a, input, select, textarea, [data-no-drag]")) {
-      return;
-    }
-    try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      await getCurrentWindow().startDragging();
-    } catch {}
-  }, []);
+  const { t, lang } = useI18n();
+  const isOverviewRoute =
+    currentPath === "/overview" || currentPath === "/" || currentPath === "";
 
   const handleToggleMaximize = React.useCallback(async (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -172,7 +172,6 @@ function DashboardLayout() {
           {/* Top Window Drag Header */}
           <div
             data-tauri-drag-region
-            onMouseDown={handleStartDragging}
             onDoubleClick={handleToggleMaximize}
             className="h-11 border-b border-[var(--app-border)] select-none cursor-default"
           />
@@ -226,21 +225,26 @@ function DashboardLayout() {
         {/* Top Header Drag Bar */}
         <header
           data-tauri-drag-region
-          onMouseDown={handleStartDragging}
           onDoubleClick={handleToggleMaximize}
           className="h-11 shrink-0 border-b border-[var(--app-border)] bg-[var(--app-surface)]/80 flex items-center justify-between px-4 select-none cursor-default backdrop-blur-md"
         >
           <div data-tauri-drag-region className="flex items-center space-x-2 flex-1 h-full">
             <span
               data-tauri-drag-region
-              className="text-xs font-semibold text-[var(--app-text)] capitalize"
+              className="pointer-events-none text-xs font-semibold text-[var(--app-text)] capitalize"
             >
               {currentTitle}
             </span>
-            <span data-tauri-drag-region className="text-[var(--app-text-tertiary)] text-xs">
+            <span
+              data-tauri-drag-region
+              className="pointer-events-none text-[var(--app-text-tertiary)] text-xs"
+            >
               •
             </span>
-            <span data-tauri-drag-region className="text-[11px] text-[var(--app-text-tertiary)]">
+            <span
+              data-tauri-drag-region
+              className="pointer-events-none text-[11px] text-[var(--app-text-tertiary)]"
+            >
               Live Quota Telemetry &amp; Pacing
             </span>
           </div>
@@ -257,22 +261,30 @@ function DashboardLayout() {
                 className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[8px] bg-transparent hover:bg-[var(--app-raised)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] text-[11px] font-medium transition-colors border border-[var(--app-border-strong)] cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
                 title="Trigger immediate live quota probe"
               >
-                {ctx.isRefreshing ? (
-                  <>
-                    <Loader size="xs" variant="emerald" />
-                    <span className="text-[var(--ok)] font-medium">Probing...</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-3 h-3 text-[var(--app-text-muted)]" />
-                    <span>{t("nav.refresh")}</span>
-                  </>
-                )}
+                <RefreshCw
+                  className={`w-3 h-3 ${
+                    ctx.isRefreshing
+                      ? "animate-spin text-[var(--app-accent)]"
+                      : "text-[var(--app-text-muted)]"
+                  }`}
+                />
+                <span className={ctx.isRefreshing ? "text-[var(--app-accent)] font-medium" : undefined}>
+                  {ctx.isRefreshing
+                    ? lang === "zh"
+                      ? "更新中..."
+                      : "Updating..."
+                    : t("nav.refresh")}
+                </span>
               </button>
             )}
             <span
               className="flex items-center space-x-1.5 text-[11px] text-[var(--app-text-tertiary)]"
               data-no-drag
+              title={
+                ctx.isRefreshing
+                  ? "Refreshing live quota telemetry in background"
+                  : "All adapters healthy"
+              }
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -280,7 +292,7 @@ function DashboardLayout() {
                 }`}
               />
               <span className="font-mono text-[10px] text-[var(--app-text-tertiary)]">
-                {ctx.isRefreshing ? "sampling" : "healthy"}
+                {ctx.isRefreshing ? "updating" : "healthy"}
               </span>
             </span>
           </div>
@@ -288,7 +300,7 @@ function DashboardLayout() {
 
         {/* Dynamic Route View */}
         <main className="flex-1 overflow-y-auto p-5 scroll-smooth">
-          {ctx.isRefreshing && ctx.snapshots.length === 0 && (
+          {ctx.isRefreshing && ctx.snapshots.length === 0 && !isOverviewRoute && (
             <div className="p-3 mb-4 rounded-[12px] bg-[var(--app-accent-soft)] border border-[var(--app-border-strong)] text-[var(--app-accent)] text-xs flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
                 <Loader size="xs" variant="emerald" />
@@ -296,7 +308,7 @@ function DashboardLayout() {
                   Connecting to local AI quota providers (Antigravity · Claude · Codex)...
                 </span>
               </div>
-              <span className="text-[10px] opacity-80 font-mono">sampling...</span>
+              <span className="text-[10px] opacity-80 font-mono">updating...</span>
             </div>
           )}
           <Outlet />
@@ -337,6 +349,7 @@ function OverviewRouteComponent() {
       series={ctx.series}
       agentUsage={ctx.agentUsage}
       statusError={ctx.statusError}
+      isRefreshing={ctx.isRefreshing}
       now={ctx.now}
       onSelectProvider={(id) => {
         ctx.setSelectedProvider(id);
@@ -354,7 +367,15 @@ const historyRoute = createRoute({
   path: "/history",
   component: function HistoryRouteComponent() {
     const ctx = useKuotaRouterContext();
-    return <HistoryView events={ctx.historyEvents} forecasts={ctx.forecasts} />;
+    return (
+      <HistoryView
+        events={ctx.historyEvents}
+        forecasts={ctx.forecasts}
+        range={ctx.historyRange}
+        mode={ctx.forecastMode}
+        onQueryChange={ctx.onHistoryQueryChange}
+      />
+    );
   },
 });
 
@@ -398,6 +419,7 @@ const usageRoute = createRoute({
     const ctx = useKuotaRouterContext();
     return (
       <UsageView
+        snapshots={ctx.snapshots}
         agentUsage={ctx.agentUsage}
         agentUsageEnabled={ctx.agentUsageEnabled}
         agentUsageError={ctx.agentUsageError}
@@ -437,25 +459,37 @@ const projectsRoute = createRoute({
 const benchmarksRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: "/benchmarks",
-  component: () => <BenchmarksView />,
+  component: function BenchmarksRouteComponent() {
+    const ctx = useKuotaRouterContext();
+    return <BenchmarksView snapshots={ctx.snapshots} agentUsage={ctx.agentUsage} />;
+  },
 });
 
 const dataRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: "/data",
-  component: () => <DataSyncView />,
+  component: function DataRouteComponent() {
+    const ctx = useKuotaRouterContext();
+    return <DataSyncView events={ctx.historyEvents} snapshots={ctx.snapshots} />;
+  },
 });
 
 const alertsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: "/alerts",
-  component: () => <AlertsView />,
+  component: function AlertsRouteComponent() {
+    const ctx = useKuotaRouterContext();
+    return <AlertsView snapshots={ctx.snapshots} now={ctx.now} />;
+  },
 });
 
 const settingsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: "/settings",
-  component: () => <SettingsView />,
+  component: function SettingsRouteComponent() {
+    const ctx = useKuotaRouterContext();
+    return <SettingsView snapshots={ctx.snapshots} now={ctx.now} />;
+  },
 });
 
 const islandRoute = createRoute({
@@ -463,7 +497,17 @@ const islandRoute = createRoute({
   path: "/island",
   component: function IslandRouteComponent() {
     const ctx = useKuotaRouterContext();
-    return <IslandView snapshots={ctx.snapshots} now={ctx.now} mode={ctx.islandMode} />;
+    const navigate = useNavigate();
+    return (
+      <IslandView
+        snapshots={ctx.snapshots}
+        now={ctx.now}
+        mode={ctx.islandMode}
+        onOpenDashboard={() => navigate({ to: "/overview" })}
+        onRefresh={ctx.onRefresh}
+        onNavigate={(path) => navigate({ to: path as any })}
+      />
+    );
   },
 });
 

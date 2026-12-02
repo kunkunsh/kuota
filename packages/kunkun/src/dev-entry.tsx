@@ -3,9 +3,19 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { KuotaDashboard, type DashboardRoute } from "./app.js";
 import { MenuBarPopoverView } from "./components/views/menu-bar-popover-view.js";
-import { Loader } from "./components/kokonutui/loader.js";
+import type { HistoryForecastMode, HistoryRange } from "./components/views/history-view.js";
 import { ThemeProvider } from "./lib/theme.js";
 import { I18nProvider } from "./lib/i18n.js";
+import { invokeTauri, isTauri } from "./lib/tauri.js";
+import {
+  clearTelemetryCache,
+  readCachedAgentUsage,
+  readCachedHistory,
+  readCachedStatus,
+  writeCachedAgentUsage,
+  writeCachedHistory,
+  writeCachedStatus,
+} from "./lib/telemetry-cache.js";
 import {
   computeTrayTitle,
   detectQuotaAlertEvents,
@@ -613,37 +623,58 @@ function computeSeriesFromEvents(events: readonly QuotaHistoryEventV1[]): Record
   return result;
 }
 
-async function loadHistoryData(): Promise<{
+async function loadHistoryData(
+  options: {
+    range?: HistoryRange;
+    mode?: HistoryForecastMode;
+  } = {},
+): Promise<{
   events: QuotaHistoryEventV1[];
   forecasts: QuotaForecastV1[];
+  ok: boolean;
 }> {
+  const range = options.range ?? "7d";
+  const mode = options.mode ?? "all-window";
+  const rangeDays = range === "30d" ? 30 : range === "14d" ? 14 : 7;
+  const to = new Date();
+  const from = new Date(to.getTime() - rangeDays * D_MS);
+
   let events: QuotaHistoryEventV1[] = [];
   let forecasts: QuotaForecastV1[] = [];
+  let ok = false;
 
-  const isTauri =
-    typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
-
-  if (isTauri) {
+  if (isTauri()) {
     try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      const hRes = (await invoke("get_quota_history", {})) as { events?: QuotaHistoryEventV1[] };
+      const hRes = await invokeTauri<{ events?: QuotaHistoryEventV1[] }>("get_quota_history", {
+        from: from.toISOString(),
+        to: to.toISOString(),
+      });
       if (hRes && Array.isArray(hRes.events)) events = hRes.events;
-      const fRes = (await invoke("get_quota_forecast", {})) as { forecasts?: QuotaForecastV1[] };
+      const fRes = await invokeTauri<{ forecasts?: QuotaForecastV1[] }>("get_quota_forecast", {
+        mode,
+      });
       if (fRes && Array.isArray(fRes.forecasts)) forecasts = fRes.forecasts;
-      return { events, forecasts };
+      return { events, forecasts, ok: true };
     } catch {
       // ignore
     }
   }
 
   try {
-    const hRes = await fetch("/api/history");
+    const historyParams = new URLSearchParams({
+      from: from.toISOString(),
+      to: to.toISOString(),
+    });
+    const forecastParams = new URLSearchParams({ mode });
+    const hRes = await fetch(`/api/history?${historyParams.toString()}`);
     if (hRes.ok) {
+      ok = true;
       const hJson = (await hRes.json()) as { events?: QuotaHistoryEventV1[] };
       if (hJson && Array.isArray(hJson.events)) events = hJson.events;
     }
-    const fRes = await fetch("/api/forecast");
+    const fRes = await fetch(`/api/forecast?${forecastParams.toString()}`);
     if (fRes.ok) {
+      ok = true;
       const fJson = (await fRes.json()) as { forecasts?: QuotaForecastV1[] };
       if (fJson && Array.isArray(fJson.forecasts)) forecasts = fJson.forecasts;
     }
@@ -651,7 +682,7 @@ async function loadHistoryData(): Promise<{
     // ignore
   }
 
-  return { events, forecasts };
+  return { events, forecasts, ok };
 }
 
 async function loadQuotaStatus(
@@ -733,20 +764,52 @@ function detectIsTray(): boolean {
   return false;
 }
 
+function parseCachedRange(value: string | undefined): HistoryRange {
+  return value === "14d" || value === "30d" ? value : "7d";
+}
+
+function parseCachedMode(value: string | undefined): HistoryForecastMode {
+  return value === "recent-activity" ? "recent-activity" : "all-window";
+}
+
 function DevApp() {
   const params = new URLSearchParams(window.location.search);
   const initialRoute = (params.get("route") || "overview") as DashboardRoute;
   const islandMode = (params.get("mode") || "launcher") as "launcher" | "island";
   const demoScenario = params.get("demo");
+  const initialHistoryCache = React.useMemo(
+    () => (demoScenario ? null : readCachedHistory()),
+    [demoScenario],
+  );
+  const initialRange = parseCachedRange(initialHistoryCache?.range);
+  const initialMode = parseCachedMode(initialHistoryCache?.mode);
+  const historyMatchesInitial =
+    initialHistoryCache !== null &&
+    initialHistoryCache.range === initialRange &&
+    initialHistoryCache.mode === initialMode;
+
   const [isTray, setIsTray] = React.useState<boolean>(detectIsTray);
   const [snapshots, setSnapshots] = React.useState<QuotaSnapshot[]>(() =>
-    demoScenario ? buildDemoSnapshots(demoScenario) : [],
+    demoScenario ? buildDemoSnapshots(demoScenario) : (readCachedStatus()?.snapshots ?? []),
   );
   const [statusError, setStatusError] = React.useState<string | null>(null);
-  const [historyEvents, setHistoryEvents] = React.useState<QuotaHistoryEventV1[]>([]);
-  const [forecasts, setForecasts] = React.useState<QuotaForecastV1[]>([]);
+  const [historyEvents, setHistoryEvents] = React.useState<QuotaHistoryEventV1[]>(() =>
+    historyMatchesInitial ? initialHistoryCache.events : [],
+  );
+  const [forecasts, setForecasts] = React.useState<QuotaForecastV1[]>(() =>
+    historyMatchesInitial ? initialHistoryCache.forecasts : [],
+  );
+  const [historyRange, setHistoryRange] = React.useState<HistoryRange>(initialRange);
+  const [forecastMode, setForecastMode] = React.useState<HistoryForecastMode>(initialMode);
+  const historyQueryRef = React.useRef<{ range: HistoryRange; mode: HistoryForecastMode }>({
+    range: initialRange,
+    mode: initialMode,
+  });
+  const historyRequestVersion = React.useRef(0);
   const [loading, setLoading] = React.useState(!demoScenario);
-  const [agentUsage, setAgentUsage] = React.useState<AgentUsageSnapshotV1 | null>(null);
+  const [agentUsage, setAgentUsage] = React.useState<AgentUsageSnapshotV1 | null>(() =>
+    demoScenario ? null : (readCachedAgentUsage()?.agentUsage ?? null),
+  );
   const [agentUsageEnabled, setAgentUsageEnabled] = React.useState(false);
   const [agentUsageError, setAgentUsageError] = React.useState<string | null>(null);
   const agentUsageRefreshInFlight = React.useRef(false);
@@ -761,6 +824,10 @@ function DevApp() {
       .then((enabled) => {
         if (active && preferenceVersion === agentUsagePreferenceVersion.current) {
           setAgentUsageEnabled(enabled);
+          if (!enabled) {
+            setAgentUsage(null);
+            clearTelemetryCache("agentUsage");
+          }
         }
       })
       .catch(() => {
@@ -782,6 +849,7 @@ function DevApp() {
       if (requestVersion === agentUsageRequestVersion.current) {
         setAgentUsage(snapshot);
         setAgentUsageError(null);
+        writeCachedAgentUsage(snapshot);
       }
     } catch {
       if (requestVersion === agentUsageRequestVersion.current) {
@@ -826,6 +894,7 @@ function DevApp() {
     agentUsageRequestVersion.current += 1;
     setAgentUsageEnabled(false);
     setAgentUsage(null);
+    clearTelemetryCache("agentUsage");
     try {
       await clearAgentUsageArchive();
       setAgentUsageError(null);
@@ -852,6 +921,28 @@ function DevApp() {
     }
   }, []);
 
+  const handleHistoryQueryChange = React.useCallback(
+    async (query: { range: HistoryRange; mode: HistoryForecastMode }) => {
+      historyQueryRef.current = query;
+      setHistoryRange(query.range);
+      setForecastMode(query.mode);
+      if (demoScenario) return;
+      const version = ++historyRequestVersion.current;
+      const histData = await loadHistoryData(query);
+      if (version === historyRequestVersion.current && histData.ok) {
+        setHistoryEvents(histData.events);
+        setForecasts(histData.forecasts);
+        writeCachedHistory({
+          events: histData.events,
+          forecasts: histData.forecasts,
+          range: query.range,
+          mode: query.mode,
+        });
+      }
+    },
+    [demoScenario],
+  );
+
   const fetchLiveStatus = React.useCallback(
     async (forceFresh = false) => {
       if (demoScenario) {
@@ -862,19 +953,27 @@ function DevApp() {
       }
       try {
         setLoading(true);
+        const histVersion = historyRequestVersion.current;
         const [statusRes, histData] = await Promise.all([
           loadQuotaStatus(forceFresh),
-          loadHistoryData(),
+          loadHistoryData(historyQueryRef.current),
         ]);
 
-        if (histData) {
+        if (histData.ok && histVersion === historyRequestVersion.current) {
           setHistoryEvents(histData.events);
           setForecasts(histData.forecasts);
+          writeCachedHistory({
+            events: histData.events,
+            forecasts: histData.forecasts,
+            range: historyQueryRef.current.range,
+            mode: historyQueryRef.current.mode,
+          });
         }
 
         if (statusRes.snapshots && statusRes.snapshots.length > 0) {
           setSnapshots(statusRes.snapshots);
           setStatusError(null);
+          writeCachedStatus(statusRes.snapshots);
           if (
             typeof window !== "undefined" &&
             ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
@@ -939,19 +1038,6 @@ function DevApp() {
     void fetchLiveStatus(false);
   }, [fetchLiveStatus]);
 
-  const directDurability = initialRoute === "durability" || window.location.hash === "#/durability";
-  if (loading && snapshots.length === 0 && !directDurability) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-[var(--app-bg)] text-[var(--app-text)]">
-        <Loader
-          size="md"
-          title="Connecting to local AI quota providers..."
-          subtitle="Querying live telemetry from Antigravity, Claude Code, and Codex"
-        />
-      </div>
-    );
-  }
-
   if (isTray) {
     return (
       <MenuBarPopoverView
@@ -970,6 +1056,9 @@ function DevApp() {
       islandMode={islandMode}
       snapshots={snapshots}
       forecasts={forecasts}
+      historyRange={historyRange}
+      forecastMode={forecastMode}
+      onHistoryQueryChange={handleHistoryQueryChange}
       series={computeSeriesFromEvents(historyEvents)}
       events={historyEvents}
       statusError={statusError}

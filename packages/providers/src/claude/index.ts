@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Effect } from "effect";
 import {
   makeUnavailableSnapshot,
@@ -50,6 +50,7 @@ const FIVE_HOURS_SEC = 5 * 3600;
 const SEVEN_DAYS_SEC = 7 * 24 * 3600;
 const FIVE_HOURS_MS = FIVE_HOURS_SEC * 1000;
 const SEVEN_DAYS_MS = SEVEN_DAYS_SEC * 1000;
+const MAX_CLAUDE_CACHE_AGE_MS = 24 * 3600 * 1000;
 
 /** Claude API reports utilization (used percent), not remaining percent. */
 export function parseClaudeOAuthUsage(raw: unknown): QuotaSnapshot {
@@ -200,6 +201,8 @@ export interface ClaudeOptions {
   credentialsFile?: string;
   /** Isolated CLAUDE_CONFIG_DIR for multi-account support (e.g. ~/.kuota/accounts/claude/work). */
   configDir?: string;
+  /** Optional `.claude.json` path override for deterministic testing. */
+  claudeJsonFile?: string;
   /** Optional plan-usage-history.json path override for deterministic testing. */
   planUsageHistoryFile?: string;
   /** Account identifier & display label for Multi-Account / Pool aggregation. */
@@ -380,9 +383,11 @@ export function inferClaudePlanHistorySnapshot(
 
   // 2. Infer 7d renewal by scanning backward for > 1 percentage point drop in u.sd
   let inferred7dResetAt: string | null = null;
+  let weeklyExpiredSinceSample = false;
   const sdSamples = samples.filter(
     (s): s is HistorySample & { u: { sd: number } } => s.u.sd !== undefined,
   );
+  const weeklyAnchorTime = latestSdSample?.t ?? latestSonnetSample?.t ?? latest.t;
   for (let i = sdSamples.length - 1; i > 0; i--) {
     const curr = sdSamples[i]!;
     const prev = sdSamples[i - 1]!;
@@ -393,23 +398,26 @@ export function inferClaudePlanHistorySnapshot(
       transition.setUTCHours(oldDate.getUTCHours(), 0, 0, 0);
       let candidateMs = transition.getTime();
       if (candidateMs < prev.t) candidateMs += SEVEN_DAYS_MS;
-      while (candidateMs <= Math.max(latest.t, nowMs - 60_000)) {
+      while (candidateMs <= weeklyAnchorTime) {
         candidateMs += SEVEN_DAYS_MS;
       }
-      if (candidateMs > nowMs && candidateMs - latest.t <= SEVEN_DAYS_MS * 2) {
+      if (candidateMs > nowMs && candidateMs - weeklyAnchorTime <= SEVEN_DAYS_MS * 2) {
         inferred7dResetAt = new Date(candidateMs).toISOString();
+      } else if (candidateMs <= nowMs) {
+        weeklyExpiredSinceSample = true;
       }
       break;
     }
   }
 
   const windows: QuotaSnapshot["windows"][number][] = [];
-  if (latestFhSample?.u.fh !== undefined && nowMs - latestFhSample.t <= FIVE_HOURS_MS) {
+  const fhFresh = latestFhSample?.u.fh !== undefined && nowMs - latestFhSample.t <= FIVE_HOURS_MS;
+  if (fhFresh && latestFhSample) {
     const idle = sessionExpiredSinceSample || latestFhSample.u.fh === 0;
     windows.push(
       normalizeWindow({
         windowId: "session.5h",
-        usedPercent: idle ? 0 : latestFhSample.u.fh,
+        usedPercent: idle ? 0 : latestFhSample.u.fh!,
         resetAt: idle ? null : inferred5hResetAt,
         ...(inferred5hResetAt && !idle ? { resetInferred: true } : {}),
         ...(idle ? { notStarted: true } : {}),
@@ -421,11 +429,15 @@ export function inferClaudePlanHistorySnapshot(
     );
   }
 
-  if (latestSdSample?.u.sd !== undefined) {
+  const sdFresh =
+    latestSdSample?.u.sd !== undefined &&
+    !weeklyExpiredSinceSample &&
+    nowMs - latestSdSample.t <= SEVEN_DAYS_MS;
+  if (sdFresh && latestSdSample) {
     windows.push(
       normalizeWindow({
         windowId: "weekly.all",
-        usedPercent: latestSdSample.u.sd,
+        usedPercent: latestSdSample.u.sd!,
         resetAt: inferred7dResetAt,
         ...(inferred7dResetAt ? { resetInferred: true } : {}),
         windowSeconds: SEVEN_DAYS_SEC,
@@ -437,7 +449,12 @@ export function inferClaudePlanHistorySnapshot(
   }
 
   const narrowPercent = latestSonnetSample?.u.sn ?? latestSonnetSample?.u.so;
-  if (narrowPercent !== undefined) {
+  const sonnetFresh =
+    narrowPercent !== undefined &&
+    latestSonnetSample !== null &&
+    !weeklyExpiredSinceSample &&
+    nowMs - latestSonnetSample.t <= SEVEN_DAYS_MS;
+  if (sonnetFresh && narrowPercent !== undefined) {
     windows.push(
       normalizeWindow({
         windowId: "weekly.sonnet",
@@ -454,7 +471,11 @@ export function inferClaudePlanHistorySnapshot(
   }
 
   if (windows.length === 0) return null;
-  const authoritativeSample = latestSdSample ?? latestFhSample ?? latest;
+  const authoritativeSample =
+    (sdFresh ? latestSdSample : null) ??
+    (fhFresh ? latestFhSample : null) ??
+    (sonnetFresh ? latestSonnetSample : null) ??
+    latest;
   return {
     provider: "claude",
     status: "ok",
@@ -605,6 +626,204 @@ function probeClaudeCliUsage(options: ClaudeOptions): Promise<QuotaSnapshot | nu
   });
 }
 
+function normalizeClaudeTierString(raw: string): string | null {
+  const lower = raw.trim().toLowerCase();
+  if (!lower) return null;
+  if (/(?:^|[\s_-])max[\s_-]?20x(?:$|[\s_-])|\b20x\b/.test(lower)) return "Max 20x";
+  if (/(?:^|[\s_-])max[\s_-]?5x(?:$|[\s_-])|\b5x\b/.test(lower)) return "Max 5x";
+  if (/(?:^|[\s_-])pro(?:$|[\s_-])/.test(lower)) return "Pro";
+  if (/(?:^|[\s_-])team(?:$|[\s_-])/.test(lower)) return "Team";
+  if (/(?:^|[\s_-])enterprise(?:$|[\s_-])/.test(lower)) return "Enterprise";
+  return null;
+}
+
+/** Extracts a normalized plan display string from Claude Code `oauthAccount` metadata. */
+export function extractClaudePlanType(oauthAccountRaw: unknown): string | null {
+  const account = record(oauthAccountRaw);
+  if (!account) return null;
+  for (const field of [account.userRateLimitTier, account.organizationRateLimitTier]) {
+    if (typeof field === "string") {
+      const normalized = normalizeClaudeTierString(field);
+      if (normalized) return normalized;
+    }
+  }
+  if (typeof account.planDisplayName === "string" && account.planDisplayName.trim()) {
+    const trimmed = account.planDisplayName.trim();
+    return normalizeClaudeTierString(trimmed) ?? trimmed;
+  }
+  for (const field of [account.organizationRateLimitTier, account.organizationType]) {
+    if (typeof field === "string" && field.trim()) {
+      const normalized = normalizeClaudeTierString(field);
+      if (normalized) return normalized;
+      if (/max/i.test(field)) return "Max";
+    }
+  }
+  return null;
+}
+
+function normalizeCachedUtilization(utilization: JsonRecord): JsonRecord {
+  const out: JsonRecord = { ...utilization };
+  for (const key of [
+    "five_hour",
+    "seven_day",
+    "seven_day_oauth_apps",
+    "seven_day_sonnet",
+    "seven_day_opus",
+    "fable_weekly",
+    "fable_seven_day",
+    "seven_day_fable",
+  ]) {
+    if (validPercent(out[key])) {
+      out[key] = { utilization: out[key] };
+    }
+  }
+
+  const limitsArr: JsonRecord[] = [];
+  if (Array.isArray(out.limits)) {
+    for (const item of out.limits) {
+      const entry = record(item);
+      if (!entry) continue;
+      if (entry.kind === "weekly_all" && !validPercent(record(out.seven_day)?.utilization)) {
+        const pct = validPercent(entry.percent) ? entry.percent : entry.utilization;
+        if (validPercent(pct)) {
+          out.seven_day = { utilization: pct, resets_at: entry.resets_at ?? null };
+        }
+      }
+      limitsArr.push(entry);
+    }
+  } else {
+    const limitsObj = record(out.limits);
+    if (limitsObj) {
+      const weeklyAll = record(limitsObj.weekly_all);
+      if (weeklyAll && !validPercent(record(out.seven_day)?.utilization)) {
+        const pct = validPercent(weeklyAll.utilization)
+          ? weeklyAll.utilization
+          : weeklyAll.percent;
+        if (validPercent(pct)) {
+          out.seven_day = { utilization: pct, resets_at: weeklyAll.resets_at ?? null };
+        }
+      }
+      const weeklyScoped = record(limitsObj.weekly_scoped);
+      if (weeklyScoped) {
+        const pct = validPercent(weeklyScoped.utilization)
+          ? weeklyScoped.utilization
+          : weeklyScoped.percent;
+        if (validPercent(pct)) {
+          const existingModel = record(record(weeklyScoped.scope)?.model);
+          const label =
+            typeof weeklyScoped.label === "string" && weeklyScoped.label.trim()
+              ? weeklyScoped.label.trim()
+              : typeof existingModel?.display_name === "string" && existingModel.display_name.trim()
+                ? existingModel.display_name.trim()
+                : "Sonnet";
+          limitsArr.push({
+            kind: "weekly_scoped",
+            percent: pct,
+            resets_at: weeklyScoped.resets_at ?? null,
+            scope: { model: { display_name: label } },
+          });
+        }
+      }
+      out.limits = limitsArr;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Parses `~/.claude.json`'s `cachedUsageUtilization` and `oauthAccount` into a
+ * `QuotaSnapshot` (returns `null` when missing, older than 24h, or all windows rolled over).
+ */
+export function parseClaudeCodeCacheSnapshot(
+  raw: unknown,
+  nowMs = Date.now(),
+): QuotaSnapshot | null {
+  const root = record(raw);
+  if (!root) return null;
+  const planType = extractClaudePlanType(root.oauthAccount);
+  const cache =
+    record(root.cachedUsageUtilization) ??
+    (root.utilization && root.fetchedAtMs !== undefined ? root : null);
+  if (!cache) return null;
+
+  const fetchedAtMs =
+    typeof cache.fetchedAtMs === "number" && Number.isFinite(cache.fetchedAtMs)
+      ? cache.fetchedAtMs
+      : NaN;
+  if (!Number.isFinite(fetchedAtMs) || nowMs - fetchedAtMs > MAX_CLAUDE_CACHE_AGE_MS) {
+    return null;
+  }
+
+  const utilization = record(cache.utilization);
+  if (!utilization) return null;
+
+  let parsed: QuotaSnapshot;
+  try {
+    parsed = parseClaudeOAuthUsage(normalizeCachedUtilization(utilization));
+  } catch {
+    return null;
+  }
+
+  const windows = parsed.windows.filter((w) => {
+    if (w.resetAt !== null) {
+      const resetMs = Date.parse(w.resetAt);
+      if (Number.isFinite(resetMs) && resetMs <= nowMs) return false;
+    } else if (w.windowId === "session.5h" && w.usedPercent !== null && w.usedPercent > 0) {
+      if (nowMs - fetchedAtMs > FIVE_HOURS_MS) return false;
+    }
+    return true;
+  });
+
+  if (windows.length === 0) return null;
+  return {
+    provider: "claude",
+    status: "ok",
+    fetchedAt: new Date(fetchedAtMs).toISOString(),
+    source: "claude-code-cache",
+    billingModel: "subscription",
+    ...(planType ? { planType } : {}),
+    windows,
+    errorCode: null,
+  };
+}
+
+function resolveClaudeJsonPath(options: ClaudeOptions): string | null {
+  if (options.claudeJsonFile) return options.claudeJsonFile;
+  if (options.credentialsFile || options.token || options.planUsageHistoryFile) return null;
+  const defaultClaudeDir = resolve(join(homedir(), ".claude"));
+  if (options.configDir) {
+    if (resolve(options.configDir) === defaultClaudeDir) {
+      return join(homedir(), ".claude.json");
+    }
+    return join(options.configDir, ".claude.json");
+  }
+  const envConfigDir = process.env.CLAUDE_CONFIG_DIR?.trim();
+  if (envConfigDir) {
+    if (resolve(envConfigDir) === defaultClaudeDir) {
+      return join(homedir(), ".claude.json");
+    }
+    return join(envConfigDir, ".claude.json");
+  }
+  return join(homedir(), ".claude.json");
+}
+
+async function tryReadClaudeCodeCache(
+  options: ClaudeOptions,
+  nowMs = Date.now(),
+): Promise<{ snapshot: QuotaSnapshot | null; planType: string | null }> {
+  const path = resolveClaudeJsonPath(options);
+  if (!path) return { snapshot: null, planType: null };
+  try {
+    const raw = JSON.parse(await readFile(path, "utf8"));
+    const planType = extractClaudePlanType(record(raw)?.oauthAccount);
+    const snapshot = parseClaudeCodeCacheSnapshot(raw, nowMs);
+    return { snapshot, planType };
+  } catch {
+    return { snapshot: null, planType: null };
+  }
+}
+
 async function tryReadLocalPlanUsage(options: ClaudeOptions): Promise<QuotaSnapshot | null> {
   if (!options.planUsageHistoryFile && process.platform !== "darwin") return null;
   const path =
@@ -621,33 +840,48 @@ async function tryReadLocalPlanUsage(options: ClaudeOptions): Promise<QuotaSnaps
 /**
  * Zero-Keychain Claude quota reader:
  * 1) Explicit token / `<configDir>/.credentials.json` -> `/api/oauth/usage` (with Fable)
- * 2) Optional `claude` CLI `/usage` PTY fallback when enabled
- * 3) Default account fallback: Vorssaint `plan-usage-history.json` inference
+ * 2) `~/.claude.json` `cachedUsageUtilization` (compared for freshness vs `plan-usage-history.json`)
+ * 3) Optional `claude` CLI `/usage` PTY fallback when enabled
+ * 4) Default account fallback: Vorssaint `plan-usage-history.json` inference
  */
 export function readClaude(options: ClaudeOptions = {}): Effect.Effect<QuotaSnapshot> {
   return Effect.promise(async () => {
-    const withAccount = (snap: QuotaSnapshot): QuotaSnapshot => ({
+    const withAccount = (snap: QuotaSnapshot, fallbackPlanType?: string | null): QuotaSnapshot => ({
       ...snap,
+      ...(!snap.planType && fallbackPlanType ? { planType: fallbackPlanType } : {}),
       ...(options.accountId ? { accountId: options.accountId } : {}),
       ...(options.accountLabel ? { accountLabel: options.accountLabel } : {}),
     });
 
+    const cacheResult = await tryReadClaudeCodeCache(options);
     const token = await resolveFileToken(options);
     if (!token) {
+      const historyEligible =
+        (!options.configDir &&
+          !options.credentialsFile &&
+          !options.token &&
+          !options.claudeJsonFile) ||
+        Boolean(options.planUsageHistoryFile);
+      const historySnap = historyEligible ? await tryReadLocalPlanUsage(options) : null;
+
+      if (cacheResult.snapshot) {
+        if (
+          historySnap &&
+          Date.parse(historySnap.fetchedAt) > Date.parse(cacheResult.snapshot.fetchedAt)
+        ) {
+          return withAccount(historySnap, cacheResult.planType);
+        }
+        return withAccount(cacheResult.snapshot, cacheResult.planType);
+      }
+
       const cliFallbackEnabled =
         options.allowPtyFallback ?? readConfigSync().claudeCliFallbackEnabled === true;
       if (cliFallbackEnabled && !options.credentialsFile) {
         const cliSnap = await probeClaudeCliUsage(options);
-        if (cliSnap) return withAccount(cliSnap);
+        if (cliSnap) return withAccount(cliSnap, cacheResult.planType);
       }
 
-      if (
-        (!options.configDir && !options.credentialsFile && !options.token) ||
-        options.planUsageHistoryFile
-      ) {
-        const local = await tryReadLocalPlanUsage(options);
-        if (local) return withAccount(local);
-      }
+      if (historySnap) return withAccount(historySnap, cacheResult.planType);
       return withAccount(makeUnavailableSnapshot("claude", "AUTH_REQUIRED", "unauthenticated"));
     }
 
@@ -682,7 +916,7 @@ export function readClaude(options: ClaudeOptions = {}): Effect.Effect<QuotaSnap
         return withAccount(makeUnavailableSnapshot("claude", "HTTP_ERROR"));
       const content = await readBoundedResponse(response);
       try {
-        return withAccount(parseClaudeOAuthUsage(JSON.parse(content)));
+        return withAccount(parseClaudeOAuthUsage(JSON.parse(content)), cacheResult.planType);
       } catch {
         return withAccount(makeUnavailableSnapshot("claude", "PROTOCOL_ERROR"));
       }

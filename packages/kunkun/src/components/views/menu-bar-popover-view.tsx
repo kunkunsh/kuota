@@ -29,6 +29,7 @@ import { AggregateBar } from "../aggregate-bar.js";
 import { PacedProgress } from "../paced-progress.js";
 import { ThemeToggleButton, useTheme } from "../../lib/theme.js";
 import { useI18n, LanguageToggleButton } from "../../lib/i18n.js";
+import { consumeCodexResetCredit, formatCodexResetOutcome } from "../../lib/codex-reset.js";
 import {
   checkForUpdates,
   installUpdate,
@@ -58,7 +59,7 @@ export interface MenuBarPopoverViewProps {
   forecasts?: readonly QuotaForecastV1[];
   events?: readonly QuotaHistoryEventV1[];
   isRefreshing?: boolean;
-  onRefresh?: () => void;
+  onRefresh?: () => void | Promise<void>;
   onOpenDashboard?: () => void;
   onQuit?: () => void;
 }
@@ -137,6 +138,15 @@ export function MenuBarPopoverView({
   const [popoverSize, setPopoverSize] = React.useState<"standard" | "tall" | "compact">("standard");
   const [horizon, setHorizon] = React.useState<QuotaHorizon>("budget");
   const [weightMode, setWeightMode] = React.useState<WeightMode>("price");
+  const [resettingLimit, setResettingLimit] = React.useState(false);
+  const [resetOutcomeMsg, setResetOutcomeMsg] = React.useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setResetOutcomeMsg(null);
+  }, [activeTab]);
 
   const [frontmostInfo, setFrontmostInfo] = React.useState<{
     appName: string;
@@ -673,14 +683,65 @@ export function MenuBarPopoverView({
             )}
 
             {selectedSnapshot.resetCredits && (
-              <div className="flex items-center justify-between rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-xs">
-                <div className="flex items-center space-x-2">
-                  <Clock className="h-3.5 w-3.5 text-[var(--app-text-muted)]" />
-                  <span>Reset Credits</span>
+              <div className="space-y-1.5 rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center space-x-2">
+                    <Clock className="h-3.5 w-3.5 text-[var(--app-text-muted)]" />
+                    <span>{isZh ? "限额重置次数" : "Reset Credits"}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-semibold">
+                      {selectedSnapshot.resetCredits.availableCount}
+                    </span>
+                    {selectedSnapshot.resetCredits.availableCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={resettingLimit}
+                        onClick={async () => {
+                          if (resettingLimit) return;
+                          setResettingLimit(true);
+                          setResetOutcomeMsg(null);
+                          try {
+                            const outcome = await consumeCodexResetCredit({
+                              accountId: selectedSnapshot.accountId,
+                            });
+                            setResetOutcomeMsg({
+                              ok: outcome === "reset",
+                              text: formatCodexResetOutcome(outcome, isZh),
+                            });
+                            await onRefresh?.();
+                          } catch (err) {
+                            setResetOutcomeMsg({
+                              ok: false,
+                              text: err instanceof Error ? err.message : "Reset failed",
+                            });
+                          } finally {
+                            setResettingLimit(false);
+                          }
+                        }}
+                        className="rounded-[7px] border border-[var(--app-border-strong)] bg-[var(--app-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--app-text)] hover:bg-[var(--app-accent-soft)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {resettingLimit
+                          ? isZh
+                            ? "重置中..."
+                            : "Resetting..."
+                          : isZh
+                            ? "重置限额"
+                            : "Reset Limit"}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <span className="font-mono font-semibold">
-                  {selectedSnapshot.resetCredits.availableCount}
-                </span>
+                {resetOutcomeMsg && (
+                  <div
+                    className={cn(
+                      "text-[11px] font-medium",
+                      resetOutcomeMsg.ok ? "text-[var(--ok)]" : "text-[var(--warn)]",
+                    )}
+                  >
+                    {resetOutcomeMsg.text}
+                  </div>
+                )}
               </div>
             )}
 

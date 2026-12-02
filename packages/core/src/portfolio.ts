@@ -238,6 +238,34 @@ export function selectPortfolioWindow(
   return { kind: "none" };
 }
 
+function resolveDefaultWindowId(snap: QuotaSnapshot, horizon: QuotaHorizon): string | undefined {
+  if (snap.provider !== "antigravity") return undefined;
+  const geminiWindows = snap.windows.filter((w) => w.windowId.toLowerCase().startsWith("gemini."));
+  if (geminiWindows.length === 0) return undefined;
+
+  if (horizon === "session") {
+    const exact5h = geminiWindows.find((w) => w.windowId.toLowerCase() === "gemini.5h");
+    if (exact5h) return exact5h.windowId;
+    const short = geminiWindows
+      .map((w) => ({ w, sec: inferWindowSecondsForSelection(w) }))
+      .filter(
+        (x): x is { w: QuotaWindow; sec: number } => x.sec !== null && x.sec <= TWELVE_HOURS_SEC,
+      )
+      .sort((a, b) => a.sec - b.sec);
+    return short[0]?.w.windowId;
+  }
+
+  const exactWeekly = geminiWindows.find((w) => w.windowId.toLowerCase() === "gemini.weekly");
+  if (exactWeekly) return exactWeekly.windowId;
+  const long = geminiWindows
+    .map((w) => ({ w, sec: inferWindowSecondsForSelection(w) }))
+    .filter(
+      (x): x is { w: QuotaWindow; sec: number } => x.sec !== null && x.sec > TWELVE_HOURS_SEC,
+    )
+    .sort((a, b) => b.sec - a.sec);
+  return long[0]?.w.windowId;
+}
+
 /** Builds a default portfolio from the connected/subscription snapshots in order (§4.4). */
 export function createDefaultPortfolio(
   snapshots: readonly QuotaSnapshot[],
@@ -247,6 +275,7 @@ export function createDefaultPortfolio(
     overrides?: readonly Partial<QuotaPortfolioMember>[];
   } = {},
 ): QuotaPortfolio {
+  const horizon = options.horizon ?? "budget";
   const overrideByKey = new Map<string, Partial<QuotaPortfolioMember>>();
   const overrideByProvider = new Map<string, Partial<QuotaPortfolioMember>>();
   for (const item of options.overrides ?? []) {
@@ -267,10 +296,12 @@ export function createDefaultPortfolio(
     if (seen.has(key)) continue;
     seen.add(key);
     const ov = overrideByKey.get(key) ?? overrideByProvider.get(snap.provider);
+    const windowId =
+      ov?.windowId !== undefined ? ov.windowId : resolveDefaultWindowId(snap, horizon);
     members.push({
       providerId: snap.provider,
       ...(snap.accountId ? { accountId: snap.accountId } : {}),
-      ...(ov?.windowId !== undefined ? { windowId: ov.windowId } : {}),
+      ...(windowId !== undefined ? { windowId } : {}),
       ...(ov?.weight !== undefined ? { weight: ov.weight } : {}),
       ...(ov?.monthlyPriceUsd !== undefined ? { monthlyPriceUsd: ov.monthlyPriceUsd } : {}),
       ...(ov?.billingDay !== undefined ? { billingDay: ov.billingDay } : {}),
@@ -280,7 +311,7 @@ export function createDefaultPortfolio(
 
   return {
     id: "default",
-    horizon: options.horizon ?? "budget",
+    horizon,
     weightMode: options.weightMode ?? "price",
     members,
   };

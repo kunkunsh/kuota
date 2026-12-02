@@ -254,6 +254,24 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
       "访问 OpenAI Platform -> Dashboard -> API Keys 创建 Key，并在 Usage 页面查看额度与充值",
     description: "OpenAI Developer Platform API credit balance, usage limits, and project grants.",
   },
+  {
+    id: "anthropic-api",
+    name: "Anthropic API",
+    shortName: "Anthropic",
+    category: "llm_api",
+    billingModel: "balance",
+    source: "anthropic-admin-cost-report",
+    defaultPlan: "Admin Cost API",
+    brandColorDark: "#D97757",
+    brandColorLight: "#C4623F",
+    envKeys: ["ANTHROPIC_ADMIN_KEY", "ANTHROPIC_API_KEY"],
+    defaultEndpoint: "https://api.anthropic.com/v1",
+    docUrl: "https://platform.claude.com/docs/en/manage-claude/usage-cost-api",
+    consoleUrl: "https://platform.claude.com/settings/admin-keys",
+    howToGet:
+      "访问 Anthropic Console -> Settings -> Admin API Keys 创建并复制填入（用于查询组织用量成本）",
+    description: "Anthropic Admin API monthly cost report and credit balance tracking.",
+  },
 ];
 
 const PLAN_MONTHLY_PRICE_USD: Readonly<Record<string, Readonly<Record<string, number>>>> = {
@@ -464,10 +482,47 @@ export function resolveCatalogWindowMeta(windowId: string): CatalogWindowMeta | 
   return null;
 }
 
+const AGENT_PROVIDER_META: Readonly<Record<string, ProviderCatalogEntry>> = {
+  copilot: {
+    id: "copilot",
+    name: "GitHub Copilot",
+    shortName: "Copilot",
+    category: "coding_agent",
+    billingModel: "subscription",
+    source: "copilot-local-usage",
+    defaultPlan: "Pro",
+    brandColorDark: "#A78BFA",
+    brandColorLight: "#7C3AED",
+    envKeys: [],
+    docUrl: "https://github.com/features/copilot",
+    description: "GitHub Copilot local agent session and token usage telemetry.",
+  },
+  opencode: {
+    id: "opencode",
+    name: "OpenCode",
+    shortName: "OpenCode",
+    category: "coding_agent",
+    billingModel: "subscription",
+    source: "opencode-local-usage",
+    defaultPlan: "Local Agent",
+    brandColorDark: "#60A5FA",
+    brandColorLight: "#2563EB",
+    envKeys: [],
+    docUrl: "https://opencode.ai",
+    description: "OpenCode local agent session and token usage telemetry.",
+  },
+};
+
 export function getProviderMeta(id: string): ProviderCatalogEntry {
   const norm = id.toLowerCase();
-  const found = PROVIDER_CATALOG.find((p) => p.id === norm || norm.includes(p.id));
-  if (found) return found;
+  const exactCatalog = PROVIDER_CATALOG.find((p) => p.id === norm);
+  if (exactCatalog) return exactCatalog;
+  const agentMeta =
+    AGENT_PROVIDER_META[norm] ??
+    (norm.includes("copilot") ? AGENT_PROVIDER_META.copilot : undefined);
+  if (agentMeta) return agentMeta;
+  const matchedCatalog = PROVIDER_CATALOG.find((p) => norm.includes(p.id));
+  if (matchedCatalog) return matchedCatalog;
   return {
     id,
     name: id.charAt(0).toUpperCase() + id.slice(1),

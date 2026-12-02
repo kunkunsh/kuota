@@ -17,9 +17,12 @@ import {
   type WeightMode,
 } from "@kuota/core";
 import {
+  CodexTransportError,
   MULTI_ACCOUNT_PROVIDERS,
   PROVIDER_METADATA,
   builtInProviders,
+  consumeCodexRateLimitResetCredit,
+  defaultAccountDir,
   parseConfigPatch,
   readAll,
   readAllWithAccounts,
@@ -683,6 +686,73 @@ export async function createWebServer(
       } catch (err) {
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: String(err) }));
+      }
+      return;
+    }
+
+    if (pathname === "/api/codex/reset-limit") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { "Content-Type": "application/json", Allow: "POST, OPTIONS" });
+        res.end(JSON.stringify({ error: { code: "METHOD_NOT_ALLOWED" } }));
+        return;
+      }
+      try {
+        const body = await readApiBody(req, res);
+        if (body === null) return;
+        let parsed: Record<string, unknown> = {};
+        if (body.trim()) {
+          try {
+            const raw = JSON.parse(body);
+            if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+              parsed = raw as Record<string, unknown>;
+            }
+          } catch {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: "INVALID_REQUEST" } }));
+            return;
+          }
+        }
+        const accountId = typeof parsed.accountId === "string" ? parsed.accountId.trim() : "";
+        const creditId = typeof parsed.creditId === "string" ? parsed.creditId.trim() : null;
+        const idempotencyKey =
+          typeof parsed.idempotencyKey === "string" && parsed.idempotencyKey.trim()
+            ? parsed.idempotencyKey.trim()
+            : undefined;
+        let codexHome =
+          typeof parsed.codexHome === "string" && parsed.codexHome.trim()
+            ? parsed.codexHome.trim()
+            : undefined;
+        if (!codexHome && accountId && accountId !== "default") {
+          const cfg = readConfigSync();
+          const acc = (cfg.accounts ?? []).find(
+            (a) => a.provider === "codex" && a.id === accountId,
+          );
+          codexHome = acc?.dir ?? defaultAccountDir("codex", accountId);
+        }
+        const result = await consumeCodexRateLimitResetCredit({
+          codexHome,
+          creditId,
+          idempotencyKey,
+        });
+        cachedEnvelope = null;
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: new Date().toISOString(),
+            ...result,
+          }),
+        );
+      } catch (error) {
+        const code = error instanceof CodexTransportError ? error.code : "CODEX_RESET_FAILED";
+        res.writeHead(500, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        res.end(
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: new Date().toISOString(),
+            error: { code },
+          }),
+        );
       }
       return;
     }

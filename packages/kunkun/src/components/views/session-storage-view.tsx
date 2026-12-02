@@ -1,6 +1,7 @@
 // Displays metadata-only filesystem totals for local AI agents.
 import { useEffect, useState } from "react";
 import { decodeSessionStorageReport, formatSessionStorageBytes, type SessionStorageReport } from "@kuota/core";
+import { invokeTauri, isTauri } from "../../lib/tauri.js";
 
 const PROVIDER_NAMES = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
 const CATEGORY_NAMES = {
@@ -19,9 +20,13 @@ export function SessionStorageView() {
     const signal = new AbortController();
     void (async () => {
       try {
-        const response = await fetch("/api/storage", { signal: signal.signal });
-        if (!response.ok) throw new Error("Storage inventory unavailable");
-        const report = decodeSessionStorageReport(await response.json());
+        const raw = isTauri()
+          ? await invokeTauri<unknown>("get_session_storage")
+          : await fetch("/api/storage", { signal: signal.signal }).then((response) => {
+              if (!response.ok) throw new Error("Storage inventory unavailable");
+              return response.json() as Promise<unknown>;
+            });
+        const report = decodeSessionStorageReport(raw);
         if (report === null) throw new Error("Invalid storage inventory");
         if (!signal.signal.aborted) setResult({ state: "ready", report });
       } catch {

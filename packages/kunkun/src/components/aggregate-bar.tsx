@@ -653,7 +653,7 @@ export function AggregateBar({
                 {formatFractionPercent(m.remaining)}%
               </span>
               <span className="text-[var(--app-text-tertiary)]">
-                {isZh ? `权重 ${Math.round(m.weight * 100)}%` : `${Math.round(m.weight * 100)}%`}
+                {isZh ? `权重 ${Math.round(m.weight * 100)}%` : `wt ${Math.round(m.weight * 100)}%`}
               </span>
             </span>
           );

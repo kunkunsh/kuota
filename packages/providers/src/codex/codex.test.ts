@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCodexRateLimits, parseCodexSessionRateLimits } from "./protocol.js";
 import { readCodex } from "./index.js";
-import { requestCodexRateLimits } from "./transport.js";
+import { consumeCodexRateLimitResetCredit, requestCodexRateLimits } from "./transport.js";
 
 describe("parseCodexRateLimits", () => {
   it("parses the primary and secondary Codex subscription windows with windowDurationMins", () => {
@@ -183,5 +183,62 @@ describe("requestCodexRateLimits", () => {
     } finally {
       await rm(codexHome, { recursive: true, force: true });
     }
+  });
+});
+
+describe("consumeCodexRateLimitResetCredit", () => {
+  it("completes initialize handshake and sends account/rateLimitResetCredit/consume", async () => {
+    const server = [
+      "let buffer = '';",
+      "process.stdin.on('data', (chunk) => {",
+      "  buffer += String(chunk);",
+      "  for (;;) { const at = buffer.indexOf('\\n'); if (at < 0) break;",
+      "    const line = buffer.slice(0, at); buffer = buffer.slice(at + 1);",
+      "    const msg = JSON.parse(line);",
+      "    if (msg.method === 'initialize') process.stdout.write(JSON.stringify({ id: msg.id, result: {} }) + '\\n');",
+      "    if (msg.method === 'account/rateLimitResetCredit/consume') {",
+      "      if (!msg.params?.idempotencyKey || msg.params?.creditId !== 'cred-123') {",
+      "        process.stdout.write(JSON.stringify({ id: msg.id, error: { code: -32602, message: 'bad params' } }) + '\\n');",
+      "        return;",
+      "      }",
+      "      process.stdout.write(JSON.stringify({ id: msg.id, result: { outcome: 'reset' } }) + '\\n');",
+      "    }",
+      "  }",
+      "});",
+    ].join("\n");
+
+    const result = await consumeCodexRateLimitResetCredit({
+      binary: process.execPath,
+      args: ["-e", server],
+      creditId: "cred-123",
+      idempotencyKey: "idem-456",
+      timeoutMs: 5_000,
+    });
+    expect(result).toEqual({ outcome: "reset" });
+  });
+
+  it("rejects unexpected outcome payloads with PROTOCOL_ERROR", async () => {
+    const server = [
+      "let buffer = '';",
+      "process.stdin.on('data', (chunk) => {",
+      "  buffer += String(chunk);",
+      "  for (;;) { const at = buffer.indexOf('\\n'); if (at < 0) break;",
+      "    const line = buffer.slice(0, at); buffer = buffer.slice(at + 1);",
+      "    const msg = JSON.parse(line);",
+      "    if (msg.method === 'initialize') process.stdout.write(JSON.stringify({ id: msg.id, result: {} }) + '\\n');",
+      "    if (msg.method === 'account/rateLimitResetCredit/consume') {",
+      "      process.stdout.write(JSON.stringify({ id: msg.id, result: { outcome: 'unknownOutcome' } }) + '\\n');",
+      "    }",
+      "  }",
+      "});",
+    ].join("\n");
+
+    await expect(
+      consumeCodexRateLimitResetCredit({
+        binary: process.execPath,
+        args: ["-e", server],
+        timeoutMs: 5_000,
+      }),
+    ).rejects.toMatchObject({ code: "PROTOCOL_ERROR" });
   });
 });

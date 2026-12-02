@@ -7,7 +7,15 @@ import { parseCodexRateLimits, parseCodexSessionRateLimits } from "./protocol.js
 import { CodexTransportError, requestCodexRateLimits, type CodexRpcOptions } from "./transport.js";
 
 export { parseCodexRateLimits, parseCodexSessionRateLimits } from "./protocol.js";
-export { CodexTransportError, requestCodexRateLimits, type CodexRpcOptions } from "./transport.js";
+export {
+  CodexTransportError,
+  consumeCodexRateLimitResetCredit,
+  requestCodexRateLimits,
+  type CodexResetCreditOutcome,
+  type CodexRpcOptions,
+  type ConsumeCodexResetCreditOptions,
+  type ConsumeCodexResetCreditResult,
+} from "./transport.js";
 
 /** Walks `<codexHome>/sessions` shallow-to-deep and picks the newest JSONL file containing `token_count`. */
 export async function readLatestCodexSessionRateLimits(

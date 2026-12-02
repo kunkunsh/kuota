@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -47,8 +48,30 @@ function augmentedPosixPath(basePath: string | undefined): string {
   return merged.join(delimiter);
 }
 
+export type CodexResetCreditOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
+
+const VALID_RESET_OUTCOMES = new Set<CodexResetCreditOutcome>([
+  "reset",
+  "nothingToReset",
+  "noCredit",
+  "alreadyRedeemed",
+]);
+
+export interface ConsumeCodexResetCreditOptions extends CodexRpcOptions {
+  creditId?: string | null;
+  idempotencyKey?: string;
+}
+
+export interface ConsumeCodexResetCreditResult {
+  outcome: CodexResetCreditOutcome;
+}
+
 /** One bounded RPC session. Never spawns a bare Codex TUI and never prints raw output. */
-export function requestCodexRateLimits(options: CodexRpcOptions = {}): Promise<unknown> {
+function runCodexAppServerRpc(
+  method: string,
+  params: Record<string, unknown> | undefined,
+  options: CodexRpcOptions = {},
+): Promise<unknown> {
   const binary = options.binary ?? "codex";
   const args = options.args ?? ["app-server"];
   const timeoutMs = Math.max(100, Math.min(options.timeoutMs ?? 15_000, 60_000));
@@ -105,7 +128,7 @@ export function requestCodexRateLimits(options: CodexRpcOptions = {}): Promise<u
         if (msg.error || !msg.result) return finish(new CodexTransportError("PROTOCOL_ERROR"));
         phase = "reading";
         send({ method: "initialized" });
-        send({ id: 2, method: "account/rateLimits/read" });
+        send(params !== undefined ? { id: 2, method, params } : { id: 2, method });
       } else if (phase === "reading" && msg.id === 2) {
         if (msg.error || !msg.result) return finish(new CodexTransportError("PROTOCOL_ERROR"));
         finish(undefined, msg.result);
@@ -136,4 +159,33 @@ export function requestCodexRateLimits(options: CodexRpcOptions = {}): Promise<u
       params: { clientInfo: { name: "kuota", version: "0.1.0" } },
     });
   });
+}
+
+/** One bounded RPC session reading Codex rate limits via `codex app-server`. */
+export function requestCodexRateLimits(options: CodexRpcOptions = {}): Promise<unknown> {
+  return runCodexAppServerRpc("account/rateLimits/read", undefined, options);
+}
+
+/** Consumes one Codex rate-limit reset credit via `codex app-server`. */
+export async function consumeCodexRateLimitResetCredit(
+  options: ConsumeCodexResetCreditOptions = {},
+): Promise<ConsumeCodexResetCreditResult> {
+  const params: Record<string, unknown> = {
+    idempotencyKey: options.idempotencyKey ?? randomUUID(),
+    ...(options.creditId ? { creditId: options.creditId } : {}),
+  };
+  const result = await runCodexAppServerRpc(
+    "account/rateLimitResetCredit/consume",
+    params,
+    options,
+  );
+  const record =
+    result !== null && typeof result === "object" && !Array.isArray(result)
+      ? (result as Record<string, unknown>)
+      : null;
+  const outcome = record?.outcome;
+  if (typeof outcome !== "string" || !VALID_RESET_OUTCOMES.has(outcome as CodexResetCreditOutcome)) {
+    throw new CodexTransportError("PROTOCOL_ERROR");
+  }
+  return { outcome: outcome as CodexResetCreditOutcome };
 }

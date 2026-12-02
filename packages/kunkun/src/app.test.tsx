@@ -1,7 +1,15 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { aggregateQuota, createDefaultPortfolio, type QuotaSnapshot } from "@kuota/core";
+import {
+  AGENT_PROVIDER_IDS,
+  aggregateQuota,
+  createDefaultPortfolio,
+  summarizeAgentUsage,
+  type AgentUsageRecord,
+  type AgentUsageSnapshotV1,
+  type QuotaSnapshot,
+} from "@kuota/core";
 import { KuotaDashboard } from "./app.js";
 import { PacedProgress } from "./components/paced-progress.js";
 import { AggregateBar } from "./components/aggregate-bar.js";
@@ -11,6 +19,8 @@ import { BenchmarksView } from "./components/views/benchmarks-view.js";
 import { OverviewView } from "./components/views/overview-view.js";
 import { HistoryView } from "./components/views/history-view.js";
 import { MenuBarPopoverView } from "./components/views/menu-bar-popover-view.js";
+import { MetricCard } from "./components/charts/metric-card.js";
+import { SpendingRing } from "./components/charts/spending-ring.js";
 
 describe("PacedProgress Component", () => {
   it("renders a progressbar with remaining balance and white pace tick", () => {
@@ -105,6 +115,7 @@ describe("AggregateBar Component", () => {
     expect(html).toContain("Codex");
     expect(html).toContain("Exhausted");
     expect(html).toContain("3h 13m");
+    expect(html).toContain("wt 50%");
   });
 });
 
@@ -165,6 +176,45 @@ describe("KuotaDashboard App & Views", () => {
     expect(html).toContain("Codex");
     expect(html).toContain("Claude");
     expect(html).toContain("55%");
+  });
+
+  it("OverviewView renders inline loading card on first run with empty snapshots while refreshing", () => {
+    const html = renderToStaticMarkup(<OverviewView snapshots={[]} isRefreshing />);
+    expect(html).toContain("Connecting to local AI quota providers...");
+    expect(html).not.toContain("No active providers matching the current filter.");
+  });
+
+  it("OverviewView renders credits, reset credits count, and Reset Limit button when available", () => {
+    const now = new Date("2026-11-27T00:00:00.000Z");
+    const snapshots: QuotaSnapshot[] = [
+      {
+        provider: "codex",
+        status: "ok",
+        fetchedAt: now.toISOString(),
+        source: "codex-app-server",
+        billingModel: "subscription",
+        windows: [
+          {
+            windowId: "secondary",
+            usedPercent: 100,
+            remainingPercent: 0,
+            resetAt: "2026-11-30T12:00:00.000Z",
+            windowSeconds: 604_800,
+            durationSource: "provider",
+            cadence: "weekly",
+            scope: "all",
+          },
+        ],
+        credits: { hasCredits: true, balance: 1500, unlimited: false },
+        resetCredits: { availableCount: 2, resetsAt: "2026-11-30T12:00:00.000Z" },
+        errorCode: null,
+      },
+    ];
+
+    const html = renderToStaticMarkup(<OverviewView snapshots={snapshots} now={now} />);
+    expect(html).toContain("1,500 credits available");
+    expect(html).toContain("2 rate-limit resets available");
+    expect(html).toContain("Reset Limit");
   });
 
   it("MenuBarPopoverView renders compact aggregate bar and active subscriptions", () => {
@@ -338,5 +388,102 @@ describe("KuotaDashboard App & Views", () => {
     const html = renderToStaticMarkup(<IslandView snapshots={snapshots} />);
     expect(html).toContain("max-w-[420px]");
     expect(html).toContain("Claude");
+  });
+
+  it("MetricCard and SpendingRing render empty defaults with no fake financial figures", () => {
+    const metricHtml = renderToStaticMarkup(<MetricCard />);
+    expect(metricHtml).not.toContain("$51,612");
+    expect(metricHtml).not.toContain("$32,060");
+    expect(metricHtml).not.toContain("Sep 15");
+    expect(metricHtml).toContain("No time-series data available");
+
+    const ringHtml = renderToStaticMarkup(<SpendingRing />);
+    expect(ringHtml).not.toContain("$1,250.00");
+    expect(ringHtml).not.toContain("Claude 3.7 Sonnet");
+    expect(ringHtml).toContain("No spending data");
+  });
+
+  it("OverviewView Spending card renders 1d/7d/30d pills, compact API value, ROI badge, and cache hit rate", () => {
+    const now = new Date("2026-11-27T15:00:00.000Z");
+    const snapshots: QuotaSnapshot[] = [
+      {
+        provider: "claude",
+        status: "ok",
+        fetchedAt: now.toISOString(),
+        source: "claude-oauth-usage",
+        billingModel: "subscription",
+        planType: "Max 20x",
+        windows: [
+          {
+            windowId: "weekly.all",
+            usedPercent: 40,
+            remainingPercent: 60,
+            resetAt: "2026-11-30T12:00:00.000Z",
+          },
+        ],
+        errorCode: null,
+      },
+    ];
+    const records: AgentUsageRecord[] = [
+      {
+        id: "1".repeat(64),
+        provider: "claude",
+        occurredAt: "2026-11-27T14:00:00.000Z",
+        sessionKey: "1".repeat(64),
+        model: "claude-opus-4",
+        project: "kuota",
+        tokens: { input: 200_000, cacheRead: 800_000, cacheWrite: 0, output: 200_000, reasoning: 0 },
+        costUsd: 347,
+        costBasis: "api_estimate",
+      },
+      {
+        id: "2".repeat(64),
+        provider: "codex",
+        occurredAt: "2026-11-10T14:00:00.000Z",
+        sessionKey: "2".repeat(64),
+        model: "gpt-6.1-sol",
+        project: "kuota",
+        tokens: { input: 1_000_000, cacheRead: 9_000_000, cacheWrite: 0, output: 0, reasoning: 0 },
+        costUsd: 10_053,
+        costBasis: "api_estimate",
+      },
+    ];
+    const summary = summarizeAgentUsage(records, now);
+    const agentUsage: AgentUsageSnapshotV1 = {
+      schemaVersion: 1,
+      generatedAt: now.toISOString(),
+      trackingEnabled: true,
+      sources: AGENT_PROVIDER_IDS.map((provider) => ({
+        provider,
+        state: "ok",
+        checkedAt: now.toISOString(),
+        errorCode: null,
+        invalidRecords: 0,
+      })),
+      live: [],
+      periods: summary.periods,
+      days: summary.days,
+      hours: summary.hours,
+      historyFrom: records[1]!.occurredAt,
+    };
+
+    const htmlToday = renderToStaticMarkup(
+      <OverviewView snapshots={snapshots} agentUsage={agentUsage} now={now} defaultSpendingPeriod="today" />,
+    );
+    expect(htmlToday).toContain('aria-label="Spending period"');
+    expect(htmlToday).toContain("1d");
+    expect(htmlToday).toContain("7d");
+    expect(htmlToday).toContain("30d");
+    expect(htmlToday).toContain("≥ $347.00");
+    expect(htmlToday).toContain("API value");
+    expect(htmlToday).toContain("52×");
+    expect(htmlToday).toContain("1.2M tokens · 80% from cache");
+
+    const htmlMonth = renderToStaticMarkup(
+      <OverviewView snapshots={snapshots} agentUsage={agentUsage} now={now} defaultSpendingPeriod="month" />,
+    );
+    expect(htmlMonth).toContain("≥ $10.4K");
+    expect(htmlMonth).toContain("52×");
+    expect(htmlMonth).toContain("11.2M tokens · 89% from cache");
   });
 });

@@ -1,15 +1,16 @@
 // Keeps the ECharts report off the Web App's initial dashboard chunk.
 import { lazy, Suspense } from "react";
+import { isTauri } from "../../lib/tauri.js";
 
 const Report = lazy(() => import("./durability-report-view.js"));
 
 export function DurabilityView() {
-  const supportsServer =
-    typeof window !== "undefined" &&
-    ["http:", "https:"].includes(window.location.protocol) &&
-    ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname) &&
-    !("__TAURI_INTERNALS__" in window);
-  if (!supportsServer) {
+  const supportsLocalData =
+    isTauri() ||
+    (typeof window !== "undefined" &&
+      ["http:", "https:"].includes(window.location.protocol) &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname));
+  if (!supportsLocalData) {
     return (
       <section className="p-6">
         <h2 className="text-lg font-semibold">Durability &amp; ROI</h2>

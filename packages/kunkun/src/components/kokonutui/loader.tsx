@@ -103,7 +103,10 @@ export function Loader({
   const config = SIZE_CONFIG[size];
   const isMicro = size === "xs";
 
-  const colorClass = variant === "emerald" ? "text-emerald-400" : "text-zinc-100 dark:text-white";
+  const colorClass =
+    variant === "emerald"
+      ? "text-emerald-600 dark:text-emerald-400"
+      : "text-zinc-900 dark:text-white";
 
   return (
     <div
@@ -137,7 +140,7 @@ export function Loader({
             <span
               className={cn(
                 config.titleClass,
-                "block text-zinc-100 font-medium leading-[1.2] tracking-tight antialiased dark:text-white/95",
+                "block text-zinc-900 font-medium leading-[1.2] tracking-tight antialiased dark:text-white/95",
               )}
             >
               {title}
@@ -147,7 +150,7 @@ export function Loader({
             <span
               className={cn(
                 config.subtitleClass,
-                "block font-normal text-zinc-400 leading-[1.4] tracking-normal antialiased dark:text-zinc-400",
+                "block font-normal text-zinc-600 leading-[1.4] tracking-normal antialiased dark:text-zinc-400",
               )}
             >
               {subtitle}

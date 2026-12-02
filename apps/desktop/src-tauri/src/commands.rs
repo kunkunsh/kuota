@@ -56,7 +56,22 @@ fn find_repo_root() -> Option<PathBuf> {
         }
     }
 
-    // 3. Try standard developer repository path
+    // 3. Try compile-time manifest parent tree (apps/desktop/src-tauri -> repo root)
+    if let Some(manifest_dir) = option_env!("CARGO_MANIFEST_DIR") {
+        let mut cur = PathBuf::from(manifest_dir);
+        for _ in 0..4 {
+            if cur.join("packages").join("cli").exists() {
+                return Some(cur);
+            }
+            if let Some(parent) = cur.parent() {
+                cur = parent.to_path_buf();
+            } else {
+                break;
+            }
+        }
+    }
+
+    // 4. Try standard developer repository path
     if let Ok(home) = std::env::var("HOME") {
         let dev_path = PathBuf::from(&home).join("Dev").join("kuota");
         if dev_path.join("packages").join("cli").exists() {
@@ -112,9 +127,67 @@ fn inject_cli_credentials(subcmd: &str, cmd: &mut Command) {
     }
 }
 
+enum CliCandidateOutcome {
+    Success(Value),
+    CliError(String),
+    Unavailable(String),
+}
+
+fn run_cli_candidate(cmd: &mut Command, label: &str, subcmd: &str) -> CliCandidateOutcome {
+    let output = match cmd.output() {
+        Ok(out) => out,
+        Err(err) => return CliCandidateOutcome::Unavailable(format!("{}: {}", label, err)),
+    };
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    if output.status.success() {
+        return match serde_json::from_str::<Value>(&stdout) {
+            Ok(v) => CliCandidateOutcome::Success(v),
+            Err(err) => CliCandidateOutcome::CliError(format!(
+                "{} (`{}`) returned invalid JSON: {}{}",
+                label,
+                subcmd,
+                err,
+                if stderr.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (stderr: {})", stderr)
+                }
+            )),
+        };
+    }
+
+    if (subcmd == "status" || subcmd == "agents") && !stdout.is_empty() {
+        if let Ok(v) = serde_json::from_str::<Value>(&stdout) {
+            if v.get("schemaVersion").is_some() {
+                return CliCandidateOutcome::Success(v);
+            }
+        }
+    }
+
+    let status_desc = output
+        .status
+        .code()
+        .map(|code| format!("exit code {}", code))
+        .unwrap_or_else(|| "terminated by signal".to_string());
+    let detail = match (stderr.is_empty(), stdout.is_empty()) {
+        (false, false) => format!("stderr: {}; stdout: {}", stderr, stdout),
+        (false, true) => format!("stderr: {}", stderr),
+        (true, false) => format!("stdout: {}", stdout),
+        (true, true) => "no output".to_string(),
+    };
+    CliCandidateOutcome::CliError(format!(
+        "{} (`{}`) failed ({}): {}",
+        label, subcmd, status_desc, detail
+    ))
+}
+
 pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value, String> {
     let augmented_path = get_augmented_path();
     let repo_root = find_repo_root();
+    let mut unavailable_reasons: Vec<String> = Vec::new();
 
     // Candidate 1: bun packages/cli/src/main.ts <subcmd> <args>
     if let Some(ref root) = repo_root {
@@ -128,16 +201,13 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
                 .env("PATH", &augmented_path)
                 .current_dir(root);
             inject_cli_credentials(subcmd, &mut cmd);
-            let output = cmd.output();
-
-            if let Ok(out) = output {
-                if out.status.success() {
-                    let text = String::from_utf8_lossy(&out.stdout);
-                    if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                        return Ok(v);
-                    }
-                }
+            match run_cli_candidate(&mut cmd, "bun cli", subcmd) {
+                CliCandidateOutcome::Success(v) => return Ok(v),
+                CliCandidateOutcome::CliError(err) => return Err(err),
+                CliCandidateOutcome::Unavailable(reason) => unavailable_reasons.push(reason),
             }
+        } else {
+            unavailable_reasons.push(format!("missing {}", cli_script.display()));
         }
 
         // Candidate 2: node packages/cli/dist/main.mjs <subcmd> <args>
@@ -151,17 +221,16 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
                 .env("PATH", &augmented_path)
                 .current_dir(root);
             inject_cli_credentials(subcmd, &mut cmd);
-            let output = cmd.output();
-
-            if let Ok(out) = output {
-                if out.status.success() {
-                    let text = String::from_utf8_lossy(&out.stdout);
-                    if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                        return Ok(v);
-                    }
-                }
+            match run_cli_candidate(&mut cmd, "node dist cli", subcmd) {
+                CliCandidateOutcome::Success(v) => return Ok(v),
+                CliCandidateOutcome::CliError(err) => return Err(err),
+                CliCandidateOutcome::Unavailable(reason) => unavailable_reasons.push(reason),
             }
+        } else {
+            unavailable_reasons.push(format!("missing {}", dist_script.display()));
         }
+    } else {
+        unavailable_reasons.push("repo root not found".to_string());
     }
 
     // Candidate 3: global kuota command
@@ -171,15 +240,10 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
         .args(extra_args)
         .env("PATH", &augmented_path);
     inject_cli_credentials(subcmd, &mut cmd);
-    let output = cmd.output();
-
-    if let Ok(out) = output {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                return Ok(v);
-            }
-        }
+    match run_cli_candidate(&mut cmd, "global kuota", subcmd) {
+        CliCandidateOutcome::Success(v) => return Ok(v),
+        CliCandidateOutcome::CliError(err) => return Err(err),
+        CliCandidateOutcome::Unavailable(reason) => unavailable_reasons.push(reason),
     }
 
     if subcmd == "agents" {
@@ -190,13 +254,20 @@ pub fn execute_cli_subcommand(subcmd: &str, extra_args: &[&str]) -> Result<Value
         }));
     }
 
-    // Fallback: Return empty quota schema envelope with error
-    Ok(serde_json::json!({
-        "schemaVersion": 1,
-        "generatedAt": chrono::Utc::now().to_rfc3339(),
-        "providers": [],
-        "errors": [{"code": "NO_CLI_AVAILABLE"}]
-    }))
+    if subcmd == "status" {
+        return Ok(serde_json::json!({
+            "schemaVersion": 1,
+            "generatedAt": chrono::Utc::now().to_rfc3339(),
+            "providers": [],
+            "errors": [{"code": "NO_CLI_AVAILABLE"}]
+        }));
+    }
+
+    Err(format!(
+        "Unable to execute `kuota {}`: {}",
+        subcmd,
+        unavailable_reasons.join("; ")
+    ))
 }
 
 fn execute_probe() -> Result<Value, String> {
@@ -527,6 +598,242 @@ pub async fn get_quota_forecast(
 #[tauri::command]
 pub async fn collect_quota_snapshot() -> Result<Value, String> {
     execute_cli_subcommand("collect", &["--once", "--json"])
+}
+
+fn run_blocking_cli(subcmd: &'static str, args: Vec<String>) -> impl std::future::Future<Output = Result<Value, String>> {
+    async move {
+        tauri::async_runtime::spawn_blocking(move || {
+            let str_args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+            execute_cli_subcommand(subcmd, &str_args)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+}
+
+pub fn credits_cli_args(since: Option<&str>) -> Vec<String> {
+    let mut args = vec!["--json".to_string()];
+    if let Some(s) = since.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--since".to_string());
+        args.push(s.to_string());
+    }
+    args
+}
+
+pub fn durability_cli_args(days: Option<&str>) -> Vec<String> {
+    let mut args = vec!["--json".to_string()];
+    if let Some(d) = days.map(str::trim).filter(|d| !d.is_empty()) {
+        args.push("--days".to_string());
+        args.push(d.to_string());
+    }
+    args
+}
+
+pub fn checkpoints_cli_args(since: Option<&str>) -> Vec<String> {
+    let mut args = vec!["list".to_string(), "--json".to_string()];
+    if let Some(s) = since.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--since".to_string());
+        args.push(s.to_string());
+    }
+    args
+}
+
+pub fn add_account_cli_args(
+    provider: &str,
+    id: &str,
+    label: Option<&str>,
+    dir: Option<&str>,
+    monthly_price_usd: Option<f64>,
+    billing_day: Option<u32>,
+    included: Option<bool>,
+) -> Vec<String> {
+    let mut args = vec![
+        "add".to_string(),
+        "--json".to_string(),
+        "--provider".to_string(),
+        provider.to_string(),
+        "--id".to_string(),
+        id.to_string(),
+    ];
+    if let Some(l) = label.map(str::trim).filter(|l| !l.is_empty()) {
+        args.push("--label".to_string());
+        args.push(l.to_string());
+    }
+    if let Some(d) = dir.map(str::trim).filter(|d| !d.is_empty()) {
+        args.push("--dir".to_string());
+        args.push(d.to_string());
+    }
+    if let Some(price) = monthly_price_usd.filter(|p| p.is_finite() && *p > 0.0) {
+        args.push("--monthly-price".to_string());
+        args.push(price.to_string());
+    }
+    if let Some(day) = billing_day {
+        args.push("--billing-day".to_string());
+        args.push(day.to_string());
+    }
+    if let Some(inc) = included {
+        args.push("--included".to_string());
+        args.push(inc.to_string());
+    }
+    args
+}
+
+pub fn remove_account_cli_args(provider: &str, id: &str) -> Vec<String> {
+    vec![
+        "remove".to_string(),
+        "--json".to_string(),
+        "--provider".to_string(),
+        provider.to_string(),
+        "--id".to_string(),
+        id.to_string(),
+    ]
+}
+
+pub fn save_antigravity_cli_args(
+    id: Option<&str>,
+    label: Option<&str>,
+    monthly_price_usd: Option<f64>,
+) -> Vec<String> {
+    let mut args = vec!["save-antigravity".to_string(), "--json".to_string()];
+    if let Some(i) = id.map(str::trim).filter(|i| !i.is_empty()) {
+        args.push("--id".to_string());
+        args.push(i.to_string());
+    }
+    if let Some(l) = label.map(str::trim).filter(|l| !l.is_empty()) {
+        args.push("--label".to_string());
+        args.push(l.to_string());
+    }
+    if let Some(price) = monthly_price_usd.filter(|p| p.is_finite() && *p > 0.0) {
+        args.push("--monthly-price".to_string());
+        args.push(price.to_string());
+    }
+    args
+}
+
+#[tauri::command]
+pub async fn get_credits(since: Option<String>) -> Result<Value, String> {
+    run_blocking_cli("credits", credits_cli_args(since.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn list_accounts() -> Result<Value, String> {
+    run_blocking_cli("accounts", vec!["list".to_string(), "--json".to_string()]).await
+}
+
+#[tauri::command]
+pub async fn add_account(
+    provider: String,
+    id: String,
+    label: Option<String>,
+    dir: Option<String>,
+    monthly_price_usd: Option<f64>,
+    billing_day: Option<u32>,
+    included: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let args = add_account_cli_args(
+        &provider,
+        &id,
+        label.as_deref(),
+        dir.as_deref(),
+        monthly_price_usd,
+        billing_day,
+        included,
+    );
+    let result = run_blocking_cli("accounts", args).await?;
+    if let Ok(mut guard) = state.cached_status.lock() {
+        *guard = None;
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn remove_account(
+    provider: String,
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let args = remove_account_cli_args(&provider, &id);
+    let result = run_blocking_cli("accounts", args).await?;
+    if let Ok(mut guard) = state.cached_status.lock() {
+        *guard = None;
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn save_antigravity_account(
+    id: Option<String>,
+    label: Option<String>,
+    monthly_price_usd: Option<f64>,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let args = save_antigravity_cli_args(id.as_deref(), label.as_deref(), monthly_price_usd);
+    let result = run_blocking_cli("accounts", args).await?;
+    if let Ok(mut guard) = state.cached_status.lock() {
+        *guard = None;
+    }
+    Ok(result)
+}
+
+pub fn codex_reset_cli_args(
+    account_id: Option<&str>,
+    credit_id: Option<&str>,
+    idempotency_key: Option<&str>,
+) -> Vec<String> {
+    let mut args = vec!["--json".to_string()];
+    if let Some(a) = account_id.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--account-id".to_string());
+        args.push(a.to_string());
+    }
+    if let Some(c) = credit_id.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--credit-id".to_string());
+        args.push(c.to_string());
+    }
+    if let Some(k) = idempotency_key.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("--idempotency-key".to_string());
+        args.push(k.to_string());
+    }
+    args
+}
+
+#[tauri::command]
+pub async fn consume_codex_reset_credit(
+    account_id: Option<String>,
+    credit_id: Option<String>,
+    idempotency_key: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let args = codex_reset_cli_args(
+        account_id.as_deref(),
+        credit_id.as_deref(),
+        idempotency_key.as_deref(),
+    );
+    let result = run_blocking_cli("codex-reset", args).await?;
+    if let Ok(mut guard) = state.cached_status.lock() {
+        *guard = None;
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn get_durability(days: Option<String>) -> Result<Value, String> {
+    run_blocking_cli("durability", durability_cli_args(days.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn get_checkpoints(since: Option<String>) -> Result<Value, String> {
+    run_blocking_cli("checkpoint", checkpoints_cli_args(since.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn get_drift() -> Result<Value, String> {
+    run_blocking_cli("drift", vec!["--json".to_string()]).await
+}
+
+#[tauri::command]
+pub async fn get_session_storage() -> Result<Value, String> {
+    run_blocking_cli("storage", vec!["--json".to_string()]).await
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]

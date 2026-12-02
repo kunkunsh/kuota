@@ -5,6 +5,7 @@ import { Badge } from "../ui/badge.js";
 import { PacedProgress } from "../paced-progress.js";
 import { AggregateBar } from "../aggregate-bar.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
+import { Loader } from "../kokonutui/loader.js";
 import { cn } from "../../lib/utils.js";
 import {
   aggregateProviderPool,
@@ -29,6 +30,7 @@ import {
   selectPortfolioWindow,
   sortWindowsForDisplay,
   windowPace,
+  type AgentUsagePeriod,
   type AgentUsageSnapshotV1,
   type QuotaForecastV1,
   type QuotaHorizon,
@@ -49,6 +51,15 @@ import {
 } from "lucide-react";
 import { useTheme } from "../../lib/theme.js";
 import { useI18n } from "../../lib/i18n.js";
+import { consumeCodexResetCredit, formatCodexResetOutcome } from "../../lib/codex-reset.js";
+import {
+  computeCacheHitPercent,
+  computeRoiMultiplier,
+  computeSubscriptionMonthlySpend,
+  computeTokensTotal,
+  formatCompactTokens,
+  formatCompactUsd,
+} from "../../lib/usage-metrics.js";
 
 export interface OverviewViewProps {
   snapshots: readonly QuotaSnapshot[];
@@ -56,11 +67,13 @@ export interface OverviewViewProps {
   series?: Readonly<Record<string, readonly number[]>>;
   agentUsage?: AgentUsageSnapshotV1 | null;
   statusError?: string | null;
+  isRefreshing?: boolean;
   now?: Date;
+  defaultSpendingPeriod?: AgentUsagePeriod;
   onSelectProvider?: (id: string) => void;
   onViewHistory?: () => void;
   onNavigateConnections?: () => void;
-  onRefresh?: () => void;
+  onRefresh?: () => void | Promise<void>;
 }
 
 function readStoredJson<T>(key: string, fallback: T): T {
@@ -221,7 +234,9 @@ export function OverviewView({
   series: _series = {},
   agentUsage = null,
   statusError = null,
+  isRefreshing = false,
   now = new Date(),
+  defaultSpendingPeriod = "today",
   onSelectProvider,
   onViewHistory,
   onNavigateConnections,
@@ -233,6 +248,8 @@ export function OverviewView({
 
   // K-5 fix: all React hooks unconditionally at the top level
   const [filter, setFilter] = React.useState<"all" | "subscription" | "balance">("all");
+  const [spendingPeriod, setSpendingPeriod] =
+    React.useState<AgentUsagePeriod>(defaultSpendingPeriod);
   const [cardView, setCardView] = React.useState<"single" | "multi">("multi");
   const [groupMode, setGroupMode] = React.useState<"account" | "pool">(() =>
     readStoredJson<"account" | "pool">("kuota_overview_group_mode", "pool"),
@@ -250,6 +267,45 @@ export function OverviewView({
     readStoredJson<Record<string, boolean>>("kuota_provider_visibility", {}),
   );
   const [showCustomizeModal, setShowCustomizeModal] = React.useState(false);
+  const [resettingKey, setResettingKey] = React.useState<string | null>(null);
+  const [resetFeedback, setResetFeedback] = React.useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
+
+  const handleConsumeResetCredit = React.useCallback(
+    async (e: React.MouseEvent, snap: QuotaSnapshot, snapKey: string) => {
+      e.stopPropagation();
+      if (resettingKey) return;
+      setResettingKey(snapKey);
+      setResetFeedback((prev) => {
+        const next = { ...prev };
+        delete next[snapKey];
+        return next;
+      });
+      try {
+        const outcome = await consumeCodexResetCredit({ accountId: snap.accountId });
+        setResetFeedback((prev) => ({
+          ...prev,
+          [snapKey]: {
+            ok: outcome === "reset",
+            message: formatCodexResetOutcome(outcome, isZh),
+          },
+        }));
+        await onRefresh?.();
+      } catch (err) {
+        setResetFeedback((prev) => ({
+          ...prev,
+          [snapKey]: {
+            ok: false,
+            message: err instanceof Error ? err.message : "Reset failed",
+          },
+        }));
+      } finally {
+        setResettingKey(null);
+      }
+    },
+    [resettingKey, isZh, onRefresh],
+  );
 
   React.useEffect(() => {
     let active = true;
@@ -474,17 +530,21 @@ export function OverviewView({
     [displayedSnapshots, now],
   );
 
-  const todayTotals = agentUsage?.periods.today?.totals;
-  const todayTokens = todayTotals
-    ? todayTotals.tokens.input +
-      todayTotals.tokens.cacheRead +
-      todayTotals.tokens.cacheWrite +
-      todayTotals.tokens.output
-    : 0;
-  const cacheHitPercent =
-    todayTokens > 0 && todayTotals
-      ? Math.round((todayTotals.tokens.cacheRead / todayTokens) * 100)
-      : 0;
+  const selectedSpendingSummary = agentUsage?.periods[spendingPeriod];
+  const spendingTotals = selectedSpendingSummary?.totals;
+  const spendingProviders = selectedSpendingSummary?.providers ?? [];
+  const spendingTokens = computeTokensTotal(spendingTotals?.tokens);
+  const spendingCompactTokens = formatCompactTokens(spendingTokens);
+  const spendingCacheHitPercent = computeCacheHitPercent(spendingTotals?.tokens);
+  const monthlySubscriptionSpend = React.useMemo(
+    () => computeSubscriptionMonthlySpend(snapshots),
+    [snapshots],
+  );
+  const spendingRoi = computeRoiMultiplier(
+    spendingTotals?.estimatedUsd,
+    monthlySubscriptionSpend,
+    spendingPeriod,
+  );
 
   return (
     <div className="flex flex-col space-y-4">
@@ -614,33 +674,57 @@ export function OverviewView({
         </div>
       )}
 
-      {/* (1) Top Aggregate Card with White Pace Bar & Hover Breakdown */}
-      <AggregateBar
-        aggregate={aggregate}
-        now={now}
-        horizon={horizon}
-        weightMode={weightMode}
-        onHorizonChange={handleHorizonChange}
-        onWeightModeChange={handleWeightModeChange}
-        onConnectProviders={onNavigateConnections}
-        onSelectProvider={onSelectProvider}
-      />
-
-      {/* (2) Provider Cards Grid (Per-Account or Multi-Account Provider Pool, >= 300px) */}
-      {filteredSnapshots.length === 0 ? (
-        <div className="rounded-[14px] border border-[var(--app-border)] bg-[var(--app-surface)] p-8 text-center">
-          <p className="text-sm text-[var(--app-text-muted)]">
-            {isZh
-              ? "没有匹配当前筛选条件的已连接订阅或钱包。"
-              : "No active providers matching the current filter."}
-          </p>
-          <p className="mt-1 text-xs text-[var(--app-text-tertiary)]">
-            {isZh
-              ? "点击右上角「自定义」切换显示项，或在 Connections / Settings 中连接服务商。"
-              : "Click Customize above to toggle visibility, or connect credentials in Connections / Settings."}
-          </p>
-        </div>
+      {snapshots.length === 0 && isRefreshing ? (
+        <Card
+          role="status"
+          aria-live="polite"
+          className="border-[var(--app-border-strong)] bg-[var(--app-surface)]"
+        >
+          <CardContent className="flex items-center gap-4 p-5">
+            <Loader size="sm" variant="emerald" title="" subtitle="" className="shrink-0 p-0" />
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[var(--app-text)]">
+                {isZh
+                  ? "正在连接本地 AI 配额服务商..."
+                  : "Connecting to local AI quota providers..."}
+              </div>
+              <p className="mt-1 text-xs text-[var(--app-text-muted)]">
+                {isZh
+                  ? "正在后台采集 Antigravity、Claude Code 和 Codex 的实时配额。"
+                  : "Querying live telemetry from Antigravity, Claude Code, and Codex in the background."}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
       ) : (
+        <>
+          {/* (1) Top Aggregate Card with White Pace Bar & Hover Breakdown */}
+          <AggregateBar
+            aggregate={aggregate}
+            now={now}
+            horizon={horizon}
+            weightMode={weightMode}
+            onHorizonChange={handleHorizonChange}
+            onWeightModeChange={handleWeightModeChange}
+            onConnectProviders={onNavigateConnections}
+            onSelectProvider={onSelectProvider}
+          />
+
+          {/* (2) Provider Cards Grid (Per-Account or Multi-Account Provider Pool, >= 300px) */}
+          {filteredSnapshots.length === 0 ? (
+            <div className="rounded-[14px] border border-[var(--app-border)] bg-[var(--app-surface)] p-8 text-center">
+              <p className="text-sm text-[var(--app-text-muted)]">
+                {isZh
+                  ? "没有匹配当前筛选条件的已连接订阅或钱包。"
+                  : "No active providers matching the current filter."}
+              </p>
+              <p className="mt-1 text-xs text-[var(--app-text-tertiary)]">
+                {isZh
+                  ? "点击右上角「自定义」切换显示项，或在 Connections / Settings 中连接服务商。"
+                  : "Click Customize above to toggle visibility, or connect credentials in Connections / Settings."}
+              </p>
+            </div>
+          ) : (
         <section
           aria-label={isZh ? "订阅与余额" : "Providers"}
           className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]"
@@ -1038,6 +1122,63 @@ export function OverviewView({
                         ),
                       )}
 
+                    {/* Credits & Rate-Limit Resets */}
+                    {(snapshot.credits?.hasCredits || snapshot.resetCredits) && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-[var(--app-border)] bg-[var(--app-raised)] px-2.5 py-2 text-[11px] tabular-nums"
+                      >
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          {snapshot.credits?.hasCredits && (
+                            <span className="font-medium text-[var(--app-text)]">
+                              {snapshot.credits.unlimited
+                                ? isZh
+                                  ? "无限额度"
+                                  : "Unlimited credits"
+                                : isZh
+                                  ? `${snapshot.credits.balance.toLocaleString()} credits 可用`
+                                  : `${snapshot.credits.balance.toLocaleString()} credits available`}
+                            </span>
+                          )}
+                          {snapshot.resetCredits && (
+                            <span className="text-[var(--app-text-muted)]">
+                              {isZh
+                                ? `${snapshot.resetCredits.availableCount} 次限额重置可用`
+                                : `${snapshot.resetCredits.availableCount} rate-limit resets available`}
+                            </span>
+                          )}
+                          {resetFeedback[snapKey] && (
+                            <span
+                              className={cn(
+                                "text-[10px] font-medium",
+                                resetFeedback[snapKey]!.ok
+                                  ? "text-[var(--ok)]"
+                                  : "text-[var(--warn)]",
+                              )}
+                            >
+                              {resetFeedback[snapKey]!.message}
+                            </span>
+                          )}
+                        </div>
+                        {snapshot.resetCredits && snapshot.resetCredits.availableCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={resettingKey === snapKey}
+                            onClick={(e) => void handleConsumeResetCredit(e, snapshot, snapKey)}
+                            className="shrink-0 rounded-[7px] border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-2 py-1 text-[11px] font-medium text-[var(--app-text)] hover:bg-[var(--app-accent-soft)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {resettingKey === snapKey
+                              ? isZh
+                                ? "重置中..."
+                                : "Resetting..."
+                              : isZh
+                                ? "重置限额"
+                                : "Reset Limit"}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
                     {/* Card Footer */}
                     <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--app-border)] pt-2.5 text-[11px] text-[var(--app-text-tertiary)] tabular-nums">
                       <span className="truncate">
@@ -1255,6 +1396,8 @@ export function OverviewView({
             });
           })()}
         </section>
+          )}
+        </>
       )}
 
       {/* (3) Spending + Now (matches 02-kuota-standalone-concept.html) */}
@@ -1264,23 +1407,72 @@ export function OverviewView({
             <div className="flex items-center gap-2 text-xs">
               <CircleDollarSign className="h-4 w-4 text-[var(--app-text-muted)]" />
               <span className="font-semibold text-[var(--app-text)]">Spending</span>
-              <span className="ml-auto text-[var(--app-text-tertiary)]">
-                {isZh ? "今日" : "Today"}
-              </span>
+              <div
+                role="group"
+                aria-label={isZh ? "消费统计周期" : "Spending period"}
+                className="ml-auto inline-flex rounded-[8px] border border-[var(--app-border)] bg-[var(--app-track)] p-0.5 text-[11px]"
+              >
+                {(
+                  [
+                    { id: "today", label: "1d" },
+                    { id: "week", label: "7d" },
+                    { id: "month", label: "30d" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={spendingPeriod === item.id}
+                    onClick={() => setSpendingPeriod(item.id)}
+                    className={cn(
+                      "rounded-[6px] px-2 py-0.5 transition-colors cursor-pointer",
+                      spendingPeriod === item.id
+                        ? "bg-[var(--app-surface)] text-[var(--app-text)] shadow-[0_0_0_1px_var(--app-border-strong)] font-medium"
+                        : "text-[var(--app-text-muted)] hover:text-[var(--app-text)]",
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="mt-2 text-[28px] leading-[32px] font-semibold tracking-[-0.02em] tabular-nums">
-              {todayTotals?.estimatedUsd != null ? `$${todayTotals.estimatedUsd.toFixed(2)}` : "—"}
-              <small className="ml-1.5 text-xs font-normal tracking-normal text-[var(--app-text-tertiary)]">
-                {isZh ? "API 等价" : "API equiv"}
-              </small>
+            <div className="mt-2 flex flex-wrap items-baseline gap-2">
+              <div
+                className="text-[28px] leading-[32px] font-semibold tracking-[-0.02em] tabular-nums"
+                title={
+                  spendingTotals?.estimatedUsd != null
+                    ? `$${spendingTotals.estimatedUsd.toFixed(2)}`
+                    : undefined
+                }
+              >
+                {spendingTotals?.estimatedUsd != null
+                  ? `≥ ${formatCompactUsd(spendingTotals.estimatedUsd)}`
+                  : "—"}
+                <small className="ml-1.5 text-xs font-normal tracking-normal text-[var(--app-text-tertiary)]">
+                  {isZh ? "API 等价" : "API value"}
+                </small>
+              </div>
+              {spendingRoi !== null && (
+                <Badge
+                  variant="success"
+                  className="ml-auto tabular-nums"
+                  title={
+                    monthlySubscriptionSpend !== null
+                      ? `Estimated API value divided by prorated $${monthlySubscriptionSpend.toFixed(0)}/mo subscription spend`
+                      : undefined
+                  }
+                >
+                  {spendingRoi}×
+                </Badge>
+              )}
             </div>
             {agentUsage ? (
               <>
                 <div className="mt-2.5 flex h-1.5 gap-1">
-                  {agentUsage.periods.today.providers.length > 0 ? (
-                    agentUsage.periods.today.providers.map((p, i) => (
+                  {spendingProviders.length > 0 ? (
+                    spendingProviders.map((p, i) => (
                       <div
-                        key={p.name}
+                        key={p.id}
                         className="rounded-full"
                         style={{
                           flex: Math.max(2, p.sharePercent),
@@ -1292,8 +1484,11 @@ export function OverviewView({
                     <div className="flex-1 rounded-full bg-[var(--app-track)]" />
                   )}
                 </div>
-                <div className="mt-2 text-xs text-[var(--app-text-muted)] tabular-nums">
-                  {todayTokens.toLocaleString()} tokens · {cacheHitPercent}%{" "}
+                <div
+                  className="mt-2 text-xs text-[var(--app-text-muted)] tabular-nums"
+                  title={`${spendingTokens.toLocaleString()} tokens`}
+                >
+                  {spendingCompactTokens} tokens · {spendingCacheHitPercent}%{" "}
                   {isZh ? "来自缓存" : "from cache"}
                 </div>
               </>

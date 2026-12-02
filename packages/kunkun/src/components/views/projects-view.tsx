@@ -4,7 +4,8 @@
  */
 import * as React from "react";
 import { RefreshCw } from "lucide-react";
-import { ActivityTerrain, type ActivityTerrainDataPoint } from "../charts/activity-terrain.js";
+import { ActivityTerrain } from "../charts/activity-terrain.js";
+import { buildAgentActivityTerrain } from "../../lib/usage-metrics.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
 import { Badge } from "../ui/badge.js";
 import { FolderGit2 } from "lucide-react";
@@ -42,27 +43,7 @@ function projectCostLabel(share: AgentUsageShare): string {
   return labels.length > 0 ? labels.join(" · ") : "No cost data";
 }
 
-export function buildAgentActivityTerrain(snapshot: AgentUsageSnapshotV1): readonly ActivityTerrainDataPoint[] {
-  const days = snapshot.days.slice(-91);
-  const amounts = days.map((bucket) =>
-    bucket.totals.tokens.input +
-    bucket.totals.tokens.cacheRead +
-    bucket.totals.tokens.cacheWrite +
-    bucket.totals.tokens.output,
-  );
-  const max = Math.max(1, ...amounts);
-  return days.map((bucket, index) => {
-    const date = new Date(bucket.startAt);
-    const amount = amounts[index] ?? 0;
-    return {
-      col: Math.floor(index / 7),
-      row: date.getDay(),
-      value: amount === 0 ? 0 : Math.max(18, Math.round((amount / max) * 100)),
-      count: bucket.totals.recordCount,
-      label: `${date.toLocaleDateString()}: ${amount.toLocaleString()} tokens`,
-    };
-  });
-}
+export { buildAgentActivityTerrain };
 
 function disabledContent(onEnable: ProjectsViewProps["onAgentUsageEnable"]) {
   return (

@@ -32,6 +32,7 @@ import {
 } from "@kuota/core";
 import { DailyDetails, ReportDetails, ReportTable } from "./durability-report-details.js";
 import { SessionStorageView } from "./session-storage-view.js";
+import { invokeTauri, isTauri } from "../../lib/tauri.js";
 
 const lookbacks = {
   "1": "1 day",
@@ -63,14 +64,19 @@ function useReport(days: string) {
     const request = new AbortController();
     const { signal } = request;
     setMain({ status: "loading" });
-    void fetch(`/api/durability?days=${days}`, { signal })
-      .then(async (response) => {
-        if (response.status === 403) {
+    const loadReport = isTauri()
+      ? invokeTauri<DurabilityReportWithInsights>("get_durability", { days })
+      : fetch(`/api/durability?days=${days}`, { signal }).then(async (response) => {
+          if (response.status === 403) return "disabled" as const;
+          if (!response.ok) throw new Error("Report unavailable");
+          return (await response.json()) as DurabilityReportWithInsights;
+        });
+    void loadReport
+      .then((report) => {
+        if (report === "disabled") {
           if (!signal.aborted) setMain({ status: "disabled" });
           return;
         }
-        if (!response.ok) throw new Error("Report unavailable");
-        const report: DurabilityReportWithInsights = await response.json();
         if (
           report.schemaVersion !== 2 ||
           !Array.isArray(report.daily) ||
@@ -84,7 +90,10 @@ function useReport(days: string) {
         if (!signal.aborted) setMain({ status: "error" });
       });
     const since = days === "all" ? days : `${days}d`;
-    void apiJSON<{ checkpoints: CapacityCheckpoint[] }>(`/api/checkpoints?since=${since}`, signal)
+    const loadCheckpoints = isTauri()
+      ? invokeTauri<{ checkpoints: CapacityCheckpoint[] }>("get_checkpoints", { since })
+      : apiJSON<{ checkpoints: CapacityCheckpoint[] }>(`/api/checkpoints?since=${since}`, signal);
+    void loadCheckpoints
       .then((result) => {
         if (!signal.aborted)
           setCheckpoints(Array.isArray(result.checkpoints) ? result.checkpoints : []);
@@ -97,12 +106,18 @@ function useReport(days: string) {
   useEffect(() => {
     const request = new AbortController();
     const { signal } = request;
-    void apiJSON<CapacityDriftReport>("/api/drift", signal)
+    const loadDrift = isTauri()
+      ? invokeTauri<CapacityDriftReport>("get_drift")
+      : apiJSON<CapacityDriftReport>("/api/drift", signal);
+    void loadDrift
       .then((result) => {
         if (!signal.aborted && Array.isArray(result.pools)) setDrift(result);
       })
       .catch(() => undefined);
-    void apiJSON<unknown>("/api/storage", signal)
+    const loadStorage = isTauri()
+      ? invokeTauri<unknown>("get_session_storage")
+      : apiJSON<unknown>("/api/storage", signal);
+    void loadStorage
       .then((result) => {
         if (!signal.aborted) setStorage(decodeSessionStorageReport(result));
       })
@@ -143,13 +158,15 @@ export default function DurabilityReportView() {
                 ))}
               </select>
             </label>
-            <a
-              className="qr-button"
-              download
-              href={`/api/durability?format=html&days=${days}&download=1`}
-            >
-              Export Drive HTML
-            </a>
+            {!isTauri() && (
+              <a
+                className="qr-button"
+                download
+                href={`/api/durability?format=html&days=${days}&download=1`}
+              >
+                Export Drive HTML
+              </a>
+            )}
           </div>
         </header>
         {main.status === "loading" && (

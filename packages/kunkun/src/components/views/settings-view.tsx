@@ -31,10 +31,31 @@ import {
   type UpdateResult,
 } from "../../lib/updater.js";
 import { KuotaLogo } from "../ui/kuota-logo.js";
-import { PROVIDER_CATALOG } from "@kuota/core";
+import {
+  computeTrayTitle,
+  decodeSessionStorageReport,
+  formatSessionStorageBytes,
+  PROVIDER_CATALOG,
+  type MenuBarDisplayMode,
+  type QuotaSnapshot,
+  type SessionStorageReport,
+} from "@kuota/core";
 import { ProviderIcon } from "../ui/provider-icon.js";
+import { invokeTauri, isTauri } from "../../lib/tauri.js";
 
-export function SettingsView() {
+export interface SettingsViewProps {
+  snapshots?: readonly QuotaSnapshot[];
+  now?: Date;
+}
+
+type StorageStatsState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ready"; report: SessionStorageReport };
+
+const countFormatter = new Intl.NumberFormat("en-US");
+
+export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewProps) {
   const { resolvedTheme } = useTheme();
   const { t } = useI18n();
   const [showKeys, setShowKeys] = React.useState<Record<string, boolean>>({});
@@ -47,6 +68,7 @@ export function SettingsView() {
   const [notificationThreshold, setNotificationThreshold] = React.useState<number>(15);
   const [claudeCliFallbackEnabled, setClaudeCliFallbackEnabled] = React.useState<boolean>(false);
   const [statusNotice, setStatusNotice] = React.useState<string | null>(null);
+  const [storageStats, setStorageStats] = React.useState<StorageStatsState>({ status: "loading" });
 
   const [updateStatus, setUpdateStatus] = React.useState<{
     checking: boolean;
@@ -97,23 +119,24 @@ export function SettingsView() {
   };
 
   // Check if running in Tauri desktop environment
-  const isDesktop =
-    typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
+  const isDesktop = isTauri();
 
-  // Load existing keys / status on mount
+  // Load existing keys / config / storage stats on mount
   React.useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+
     async function loadInitialKeys() {
       if (isDesktop) {
         try {
-          const { invoke } = await import("@tauri-apps/api/core");
           const saved: Record<string, boolean> = {};
           const vals: Record<string, string> = {};
 
           for (const p of PROVIDER_CATALOG) {
             try {
-              const pass = (await invoke("get_keychain_password", { provider: p.id })) as
-                | string
-                | null;
+              const pass = await invokeTauri<string | null>("get_keychain_password", {
+                provider: p.id,
+              });
               if (pass && pass.length > 0) {
                 saved[p.id] = true;
                 vals[p.id] = pass;
@@ -122,24 +145,26 @@ export function SettingsView() {
               // ignore
             }
           }
+          if (!active) return;
           setKeychainSaved(saved);
           setKeyValues(vals);
 
           try {
-            const cfg = (await invoke("get_user_config")) as any;
-            if (cfg && typeof cfg.showMenuBarIcon === "boolean") {
+            const cfg = await invokeTauri<Record<string, unknown>>("get_user_config");
+            if (!active || !cfg) return;
+            if (typeof cfg.showMenuBarIcon === "boolean") {
               setShowMenuBar(cfg.showMenuBarIcon);
             }
-            if (cfg && typeof cfg.menuBarDisplayMode === "string") {
+            if (typeof cfg.menuBarDisplayMode === "string") {
               setMenuBarMode(cfg.menuBarDisplayMode);
             }
-            if (cfg && typeof cfg.enableNotifications === "boolean") {
+            if (typeof cfg.enableNotifications === "boolean") {
               setEnableNotifications(cfg.enableNotifications);
             }
-            if (cfg && typeof cfg.notificationThreshold === "number") {
+            if (typeof cfg.notificationThreshold === "number") {
               setNotificationThreshold(cfg.notificationThreshold);
             }
-            if (cfg && typeof cfg.claudeCliFallbackEnabled === "boolean") {
+            if (typeof cfg.claudeCliFallbackEnabled === "boolean") {
               setClaudeCliFallbackEnabled(cfg.claudeCliFallbackEnabled);
             }
           } catch {}
@@ -148,9 +173,10 @@ export function SettingsView() {
         }
       } else {
         try {
-          const res = await fetch("/api/config");
+          const res = await fetch("/api/config", { signal: controller.signal });
           if (res.ok) {
             const data = await res.json();
+            if (!active) return;
             const saved: Record<string, boolean> = {};
             const vals: Record<string, string> = {};
             if (data.keys) {
@@ -164,6 +190,15 @@ export function SettingsView() {
             if (typeof data.showMenuBarIcon === "boolean") {
               setShowMenuBar(data.showMenuBarIcon);
             }
+            if (typeof data.menuBarDisplayMode === "string") {
+              setMenuBarMode(data.menuBarDisplayMode);
+            }
+            if (typeof data.enableNotifications === "boolean") {
+              setEnableNotifications(data.enableNotifications);
+            }
+            if (typeof data.notificationThreshold === "number") {
+              setNotificationThreshold(data.notificationThreshold);
+            }
             if (typeof data.claudeCliFallbackEnabled === "boolean") {
               setClaudeCliFallbackEnabled(data.claudeCliFallbackEnabled);
             }
@@ -175,7 +210,36 @@ export function SettingsView() {
         }
       }
     }
+
+    async function loadStorageStats() {
+      try {
+        const raw = isDesktop
+          ? await invokeTauri<unknown>("get_session_storage")
+          : await fetch("/api/storage", { signal: controller.signal }).then((res) => {
+              if (!res.ok) throw new Error("Storage inventory unavailable");
+              return res.json() as Promise<unknown>;
+            });
+        const report = decodeSessionStorageReport(raw);
+        if (!active) return;
+        if (report) {
+          setStorageStats({ status: "ready", report });
+        } else {
+          setStorageStats({ status: "error" });
+        }
+      } catch {
+        if (active) {
+          setStorageStats({ status: "error" });
+        }
+      }
+    }
+
     void loadInitialKeys();
+    void loadStorageStats();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [isDesktop]);
 
   const toggleShowKey = (providerId: string) => {
@@ -295,13 +359,25 @@ export function SettingsView() {
     setTimeout(() => setStatusNotice(null), 3000);
   };
 
+  const postWebConfigPatch = async (patch: Record<string, unknown>, notice?: string) => {
+    try {
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (res.ok && notice) {
+        setStatusNotice(notice);
+      }
+    } catch {}
+  };
+
   const handleSelectMenuBarMode = async (mode: string) => {
     setMenuBarMode(mode);
     if (isDesktop) {
       try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const existing = ((await invoke("get_user_config")) as any) || {};
-        await invoke("save_user_config", {
+        const existing = (await invokeTauri<Record<string, unknown>>("get_user_config")) || {};
+        await invokeTauri("save_user_config", {
           config: { ...existing, menuBarDisplayMode: mode },
         });
         if ((window as any).__KUOTA_REFRESH) {
@@ -310,13 +386,7 @@ export function SettingsView() {
         setStatusNotice("Status bar display mode updated");
       } catch {}
     } else {
-      try {
-        await fetch("/api/config", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ menuBarDisplayMode: mode }),
-        });
-      } catch {}
+      await postWebConfigPatch({ menuBarDisplayMode: mode }, "Status bar display mode updated");
     }
     setTimeout(() => setStatusNotice(null), 3000);
   };
@@ -325,15 +395,19 @@ export function SettingsView() {
     setEnableNotifications(enabled);
     if (isDesktop) {
       try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const existing = ((await invoke("get_user_config")) as any) || {};
-        await invoke("save_user_config", {
+        const existing = (await invokeTauri<Record<string, unknown>>("get_user_config")) || {};
+        await invokeTauri("save_user_config", {
           config: { ...existing, enableNotifications: enabled },
         });
         setStatusNotice(
           enabled ? "Native desktop notifications enabled" : "Notifications disabled",
         );
       } catch {}
+    } else {
+      await postWebConfigPatch(
+        { enableNotifications: enabled },
+        enabled ? "Notifications enabled" : "Notifications disabled",
+      );
     }
     setTimeout(() => setStatusNotice(null), 3000);
   };
@@ -342,13 +416,17 @@ export function SettingsView() {
     setNotificationThreshold(val);
     if (isDesktop) {
       try {
-        const { invoke } = await import("@tauri-apps/api/core");
-        const existing = ((await invoke("get_user_config")) as any) || {};
-        await invoke("save_user_config", {
+        const existing = (await invokeTauri<Record<string, unknown>>("get_user_config")) || {};
+        await invokeTauri("save_user_config", {
           config: { ...existing, notificationThreshold: val },
         });
         setStatusNotice(`Warning alert threshold set to ${val}%`);
       } catch {}
+    } else {
+      await postWebConfigPatch(
+        { notificationThreshold: val },
+        `Warning alert threshold set to ${val}%`,
+      );
     }
     setTimeout(() => setStatusNotice(null), 3000);
   };
@@ -692,34 +770,39 @@ export function SettingsView() {
                 </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-                {[
-                  { id: "aggregate", label: "Aggregate %", preview: "33%" },
-                  { id: "primary_percent", label: "Primary %", preview: "55%" },
-                  { id: "lowest_quota", label: "Lowest Quota", preview: "! 8%" },
-                  { id: "wallet_spend", label: "Spend / Balance", preview: "$24.07" },
-                  { id: "provider_label", label: "Provider + %", preview: "Claude 55%" },
-                  { id: "icon_only", label: "Icon Only", preview: "—" },
-                ].map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    onClick={() => handleSelectMenuBarMode(mode.id)}
-                    className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
-                      menuBarMode === mode.id
-                        ? "bg-emerald-500/10 border-emerald-500/50 text-emerald-800 dark:text-white"
-                        : "bg-slate-50 dark:bg-zinc-900/60 border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 text-slate-600 dark:text-zinc-400"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between w-full">
-                      <span className="font-semibold text-xs text-slate-800 dark:text-zinc-200">
-                        {mode.label}
-                      </span>
-                      <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
-                        {mode.preview}
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                {(
+                  [
+                    { id: "aggregate", label: "Aggregate %" },
+                    { id: "primary_percent", label: "Primary %" },
+                    { id: "lowest_quota", label: "Lowest Quota" },
+                    { id: "wallet_spend", label: "Spend / Balance" },
+                    { id: "provider_label", label: "Provider + %" },
+                    { id: "icon_only", label: "Icon Only" },
+                  ] as const satisfies readonly { id: MenuBarDisplayMode; label: string }[]
+                ).map((mode) => {
+                  const preview = computeTrayTitle(snapshots, mode.id, null, now) || "—";
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => handleSelectMenuBarMode(mode.id)}
+                      className={`flex flex-col items-start p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                        menuBarMode === mode.id
+                          ? "bg-emerald-500/10 border-emerald-500/50 text-emerald-800 dark:text-white"
+                          : "bg-slate-50 dark:bg-zinc-900/60 border-slate-200 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700 text-slate-600 dark:text-zinc-400"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span className="font-semibold text-xs text-slate-800 dark:text-zinc-200">
+                          {mode.label}
+                        </span>
+                        <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+                          {preview}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1071,11 +1154,38 @@ export function SettingsView() {
               </span>
             </div>
             <div className="flex items-center justify-between py-2">
-              <span className="text-slate-600 dark:text-zinc-300">Max Partition File Size</span>
-              <span className="font-medium text-slate-900 dark:text-zinc-100">
-                16 MiB with auto-rotation
+              <span className="text-slate-600 dark:text-zinc-300">Measured Session Footprint</span>
+              <span className="font-medium text-slate-900 dark:text-zinc-100 tabular-nums">
+                {storageStats.status === "loading"
+                  ? "Measuring local storage…"
+                  : storageStats.status === "error"
+                    ? "Storage stats unavailable"
+                    : (() => {
+                        const totalBytes = storageStats.report.providers.reduce(
+                          (sum, p) => sum + p.allocatedBytes,
+                          0,
+                        );
+                        const totalFiles = storageStats.report.providers.reduce(
+                          (sum, p) => sum + p.files,
+                          0,
+                        );
+                        return `${formatSessionStorageBytes(totalBytes)} (${countFormatter.format(totalFiles)} files)`;
+                      })()}
               </span>
             </div>
+            {storageStats.status === "ready" && storageStats.report.providers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                {storageStats.report.providers.map((p) => (
+                  <span key={p.provider} className="tabular-nums">
+                    <span className="capitalize font-medium text-slate-700 dark:text-zinc-300">
+                      {p.provider}
+                    </span>
+                    : {formatSessionStorageBytes(p.allocatedBytes)} (
+                    {countFormatter.format(p.files)} files)
+                  </span>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

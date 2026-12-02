@@ -128,4 +128,123 @@ describe("Kuota config settings", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it("round-trips and validates menu bar and notification settings", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kuota-config-ui-"));
+    const path = join(directory, "config.json");
+    try {
+      const patch = parseConfigPatch({
+        showMenuBarIcon: false,
+        menuBarDisplayMode: "lowest_quota",
+        enableNotifications: true,
+        notificationThreshold: 20,
+      });
+      expect(patch).toEqual({
+        showMenuBarIcon: false,
+        menuBarDisplayMode: "lowest_quota",
+        enableNotifications: true,
+        notificationThreshold: 20,
+      });
+
+      const updated = await writeConfigFile(patch!, path);
+      expect(updated.showMenuBarIcon).toBe(false);
+      expect(updated.menuBarDisplayMode).toBe("lowest_quota");
+      expect(updated.enableNotifications).toBe(true);
+      expect(updated.notificationThreshold).toBe(20);
+      expect(readConfigFile(path)).toMatchObject(patch!);
+
+      expect(parseConfigPatch({ menuBarDisplayMode: "invalid_mode" })).toBeNull();
+      expect(parseConfigPatch({ notificationThreshold: -1 })).toBeNull();
+      expect(parseConfigPatch({ notificationThreshold: 105 })).toBeNull();
+      expect(parseConfigPatch({ enableNotifications: "yes" })).toBeNull();
+      expect(parseConfigPatch({ showMenuBarIcon: 1 })).toBeNull();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("round-trips and validates alertRules and customProviders", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kuota-config-alerts-custom-"));
+    const path = join(directory, "config.json");
+    try {
+      const patch = parseConfigPatch({
+        alertRules: [
+          {
+            id: "r1",
+            providerId: "claude",
+            windowId: "weekly.all",
+            metric: "remaining_below",
+            threshold: 20,
+            enabled: true,
+          },
+          {
+            id: "r2",
+            providerId: "*",
+            metric: "rate_limit",
+            threshold: 429,
+            enabled: false,
+          },
+        ],
+        customProviders: [
+          {
+            id: "local-vllm",
+            name: "Local vLLM",
+            endpoint: "http://127.0.0.1:8000/v1",
+            billingModel: "usage",
+          },
+        ],
+      });
+      expect(patch?.alertRules).toHaveLength(2);
+      expect(patch?.customProviders).toHaveLength(1);
+
+      const updated = await writeConfigFile(patch!, path);
+      expect(updated.alertRules).toHaveLength(2);
+      expect(updated.customProviders?.[0]?.id).toBe("local-vllm");
+      expect(readConfigFile(path)).toMatchObject(patch!);
+
+      // Clearing arrays should persist empty arrays
+      const cleared = await writeConfigFile({ alertRules: [], customProviders: [] }, path);
+      expect(cleared.alertRules).toEqual([]);
+      expect(cleared.customProviders).toEqual([]);
+      expect(readConfigFile(path).alertRules).toEqual([]);
+      expect(readConfigFile(path).customProviders).toEqual([]);
+
+      // Invalid alertRules
+      expect(parseConfigPatch({ alertRules: "bad" })).toBeNull();
+      expect(
+        parseConfigPatch({
+          alertRules: [{ id: "x", providerId: "claude", metric: "unknown", threshold: 10, enabled: true }],
+        }),
+      ).toBeNull();
+      expect(
+        parseConfigPatch({
+          alertRules: [{ id: "x", providerId: "claude", metric: "remaining_below", threshold: 150, enabled: true }],
+        }),
+      ).toBeNull();
+      expect(
+        parseConfigPatch({
+          alertRules: [{ id: "", providerId: "claude", metric: "pace_above", threshold: 1.4, enabled: true }],
+        }),
+      ).toBeNull();
+
+      // Invalid customProviders
+      expect(parseConfigPatch({ customProviders: "bad" })).toBeNull();
+      expect(
+        parseConfigPatch({
+          customProviders: [
+            { id: "bad", name: "Bad", endpoint: "ftp://invalid", billingModel: "balance" },
+          ],
+        }),
+      ).toBeNull();
+      expect(
+        parseConfigPatch({
+          customProviders: [
+            { id: "bad", name: "Bad", endpoint: "https://api.example.com", billingModel: "free" },
+          ],
+        }),
+      ).toBeNull();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

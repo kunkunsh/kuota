@@ -24,10 +24,14 @@ import { durabilityCommands } from "./durability-commands.js";
 import { createCheckpointCommands } from "./checkpoint-commands.js";
 import { createCollectorCommand } from "./collector-commands.js";
 import { agentUsageCommands } from "./agent-usage-commands.js";
+import { accountCommands, type AccountCommandService } from "./account-commands.js";
 import { historyCommands, type CliRuntime } from "./history-commands.js";
 import {
+  CodexTransportError,
   PROVIDER_METADATA,
   builtInProviders,
+  consumeCodexRateLimitResetCredit,
+  defaultAccountDir,
   isProviderId,
   readAll,
   readAllWithAccounts,
@@ -111,6 +115,7 @@ export async function runCli(
   },
   runtime: CliRuntime = {},
   agentUsageService?: AgentUsageService,
+  accountService?: AccountCommandService,
 ): Promise<number> {
   const providers = providersArg ?? builtInProviders();
   const readSnapshots = (ids: readonly ProviderId[]) =>
@@ -398,6 +403,63 @@ export async function runCli(
       }),
   );
 
+  const codexReset = Command.make(
+    "codex-reset",
+    {
+      json: Options.boolean("json"),
+      accountId: Options.optional(Options.text("account-id")),
+      codexHome: Options.optional(Options.text("codex-home")),
+      creditId: Options.optional(Options.text("credit-id")),
+      idempotencyKey: Options.optional(Options.text("idempotency-key")),
+    },
+    ({ json, accountId, codexHome, creditId, idempotencyKey }) =>
+      Effect.promise(async () => {
+        try {
+          const requestedAccount = Option.getOrUndefined(accountId)?.trim();
+          let resolvedCodexHome = Option.getOrUndefined(codexHome)?.trim();
+          if (!resolvedCodexHome && requestedAccount && requestedAccount !== "default") {
+            const cfg = readConfigSync();
+            const acc = (cfg.accounts ?? []).find(
+              (a) => a.provider === "codex" && a.id === requestedAccount,
+            );
+            resolvedCodexHome = acc?.dir ?? defaultAccountDir("codex", requestedAccount);
+          }
+          const result = await consumeCodexRateLimitResetCredit({
+            codexHome: resolvedCodexHome,
+            creditId: Option.getOrUndefined(creditId) ?? null,
+            idempotencyKey: Option.getOrUndefined(idempotencyKey),
+          });
+          if (json) {
+            output.writeStdout(
+              JSON.stringify({
+                schemaVersion: 1,
+                generatedAt: new Date().toISOString(),
+                ...result,
+              }),
+            );
+          } else {
+            output.writeStdout(`Codex rate-limit reset outcome: ${result.outcome}`);
+          }
+        } catch (error) {
+          exitCode = 1;
+          const code = error instanceof CodexTransportError ? error.code : "CODEX_RESET_FAILED";
+          if (json) {
+            output.writeStdout(
+              JSON.stringify({
+                schemaVersion: 1,
+                generatedAt: new Date().toISOString(),
+                error: { code },
+              }),
+            );
+          } else {
+            output.writeStderr(
+              error instanceof Error ? error.message : "Failed to consume Codex reset credit.",
+            );
+          }
+        }
+      }),
+  );
+
   const root = Command.make("kuota", {}, () =>
     Effect.promise(async () => {
       if (process.stdout.isTTY) {
@@ -412,6 +474,7 @@ export async function runCli(
     Command.withSubcommands([
       status,
       credits,
+      codexReset,
       aggregate,
       prompt,
       providerList,
@@ -429,6 +492,9 @@ export async function runCli(
       ...agentUsageCommands(output, agentUsageService, (code) => {
         exitCode = code;
       }),
+      ...accountCommands(output, (code) => {
+        exitCode = code;
+      }, accountService),
     ]),
   );
   const cli = Command.run(root, { name: "Kuota", version: "0.1.0" });

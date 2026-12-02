@@ -1,9 +1,31 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Kuota · AI Quota &amp; Usage Dashboard</title>
+    <script>
+      (function () {
+        var mode = "system";
+        try {
+          var stored = localStorage.getItem("kuota-color-theme");
+          if (stored === "dark" || stored === "light" || stored === "system") {
+            mode = stored;
+          }
+        } catch (e) {}
+        var resolved =
+          mode === "system"
+            ? window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+            : mode;
+        var root = document.documentElement;
+        root.classList.remove("dark", "light");
+        root.classList.add(resolved);
+        root.style.colorScheme = resolved;
+        root.style.backgroundColor = resolved === "dark" ? "#0b0d12" : "#f4f5f8";
+      })();
+    </script>
     <!-- Vector Favicon with Dark & Light theme media queries -->
     <link
       rel="icon"
@@ -23,7 +45,7 @@
     <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
   </head>
   <body
-    class="bg-slate-50 dark:bg-[#09090b] text-slate-900 dark:text-zinc-100 min-h-screen antialiased selection:bg-indigo-500/20"
+    class="bg-[#f4f5f8] dark:bg-[#0b0d12] text-slate-900 dark:text-zinc-100 min-h-screen antialiased selection:bg-indigo-500/20"
   >
     <div id="root"></div>
     <script type="module" src="./src/dev-entry.tsx"></script>

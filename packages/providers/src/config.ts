@@ -8,6 +8,7 @@ import {
   QUOTA_HORIZONS,
   redactSnapshot,
   WEIGHT_MODES,
+  type MenuBarDisplayMode,
   type QuotaHorizon,
   type QuotaPortfolio,
   type QuotaPortfolioMember,
@@ -41,6 +42,38 @@ export interface LedgerSyncConfig {
   directory: string | null;
 }
 
+export const ALERT_RULE_METRICS = ["remaining_below", "pace_above", "rate_limit"] as const;
+export type AlertRuleMetric = (typeof ALERT_RULE_METRICS)[number];
+
+export interface AlertRuleConfig {
+  id: string;
+  providerId: string;
+  windowId?: string;
+  metric: AlertRuleMetric;
+  threshold: number;
+  enabled: boolean;
+}
+
+export const CUSTOM_PROVIDER_BILLING_MODELS = ["subscription", "balance", "usage"] as const;
+export type CustomProviderBillingModel = (typeof CUSTOM_PROVIDER_BILLING_MODELS)[number];
+
+export interface CustomProviderEntry {
+  id: string;
+  name: string;
+  endpoint: string;
+  billingModel: CustomProviderBillingModel;
+}
+
+export const MENU_BAR_DISPLAY_MODES = [
+  "icon_only",
+  "aggregate",
+  "frontmost_app",
+  "primary_percent",
+  "lowest_quota",
+  "wallet_spend",
+  "provider_label",
+] as const satisfies readonly MenuBarDisplayMode[];
+
 export interface KuotaConfigFile {
   version: number;
   importOpenCodeKeys?: boolean;
@@ -48,6 +81,10 @@ export interface KuotaConfigFile {
   keys: Record<string, string>;
   endpoints?: Record<string, string>;
   visibility: Record<string, boolean>;
+  showMenuBarIcon?: boolean;
+  menuBarDisplayMode?: MenuBarDisplayMode;
+  enableNotifications?: boolean;
+  notificationThreshold?: number;
   agentUsageEnabled?: boolean;
   /** Opt-in CLI PTY /usage fallback for Claude (zero OS Keychain access). */
   claudeCliFallbackEnabled?: boolean;
@@ -65,6 +102,8 @@ export interface KuotaConfigFile {
   portfolio?: QuotaPortfolio;
   checkpoint?: Partial<CheckpointConfig>;
   ledgerSync?: LedgerSyncConfig;
+  alertRules?: AlertRuleConfig[];
+  customProviders?: CustomProviderEntry[];
 }
 
 export function sanitizeAccountId(raw: string): string {
@@ -310,8 +349,107 @@ function parseLedgerSyncConfig(value: unknown): LedgerSyncConfig | null {
   return { directory };
 }
 
+function parseAlertRules(value: unknown): AlertRuleConfig[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: AlertRuleConfig[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!isRecord(item)) return null;
+    if (typeof item.id !== "string" || typeof item.providerId !== "string") return null;
+    const id = item.id.trim();
+    const providerId = item.providerId.trim();
+    if (!id || id.length > 64 || !providerId || providerId.length > 64) return null;
+    if (item.windowId !== undefined && typeof item.windowId !== "string") return null;
+    if (
+      typeof item.metric !== "string" ||
+      !(ALERT_RULE_METRICS as readonly string[]).includes(item.metric)
+    ) {
+      return null;
+    }
+    const metric = item.metric as AlertRuleMetric;
+    if (typeof item.threshold !== "number" || !Number.isFinite(item.threshold) || item.threshold < 0) {
+      return null;
+    }
+    if (metric === "remaining_below" && item.threshold > 100) return null;
+    if (typeof item.enabled !== "boolean") return null;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const windowId = typeof item.windowId === "string" && item.windowId.trim() ? item.windowId.trim() : undefined;
+    out.push({
+      id,
+      providerId,
+      ...(windowId !== undefined ? { windowId } : {}),
+      metric,
+      threshold: item.threshold,
+      enabled: item.enabled,
+    });
+  }
+  return out;
+}
+
+function isValidHttpEndpoint(endpoint: string): boolean {
+  try {
+    const parsed = new URL(endpoint);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function parseCustomProviders(value: unknown): CustomProviderEntry[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: CustomProviderEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!isRecord(item)) return null;
+    if (
+      typeof item.id !== "string" ||
+      typeof item.name !== "string" ||
+      typeof item.endpoint !== "string" ||
+      typeof item.billingModel !== "string"
+    ) {
+      return null;
+    }
+    const id = sanitizeAccountId(item.id);
+    const name = item.name.trim();
+    const endpoint = item.endpoint.trim();
+    if (!id || !name || name.length > 128 || !isValidHttpEndpoint(endpoint)) return null;
+    if (!(CUSTOM_PROVIDER_BILLING_MODELS as readonly string[]).includes(item.billingModel)) {
+      return null;
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      endpoint,
+      billingModel: item.billingModel as CustomProviderBillingModel,
+    });
+  }
+  return out;
+}
+
+function isValidMenuBarDisplayMode(value: unknown): value is MenuBarDisplayMode {
+  return typeof value === "string" && (MENU_BAR_DISPLAY_MODES as readonly string[]).includes(value);
+}
+
+function isValidNotificationThreshold(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
 export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | null {
   if (!isRecord(value)) return null;
+  if (value.showMenuBarIcon !== undefined && typeof value.showMenuBarIcon !== "boolean")
+    return null;
+  if (value.menuBarDisplayMode !== undefined && !isValidMenuBarDisplayMode(value.menuBarDisplayMode))
+    return null;
+  if (value.enableNotifications !== undefined && typeof value.enableNotifications !== "boolean")
+    return null;
+  if (
+    value.notificationThreshold !== undefined &&
+    !isValidNotificationThreshold(value.notificationThreshold)
+  )
+    return null;
   if (value.agentUsageEnabled !== undefined && typeof value.agentUsageEnabled !== "boolean")
     return null;
   if (
@@ -347,12 +485,36 @@ export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | nul
     if (!parsedSnaps) return null;
     antigravityCachedSnapshots = parsedSnaps;
   }
+  let alertRules: AlertRuleConfig[] | undefined;
+  if (value.alertRules !== undefined) {
+    const parsedRules = parseAlertRules(value.alertRules);
+    if (!parsedRules) return null;
+    alertRules = parsedRules;
+  }
+  let customProviders: CustomProviderEntry[] | undefined;
+  if (value.customProviders !== undefined) {
+    const parsedCustom = parseCustomProviders(value.customProviders);
+    if (!parsedCustom) return null;
+    customProviders = parsedCustom;
+  }
   return {
     ...(isRecord(value.keys) ? { keys: stringRecord(value.keys) } : {}),
     ...(isRecord(value.endpoints) ? { endpoints: stringRecord(value.endpoints) } : {}),
     ...(isRecord(value.visibility) ? { visibility: booleanRecord(value.visibility) } : {}),
     ...(isRecord(value.keychainProviders)
       ? { keychainProviders: booleanRecord(value.keychainProviders) }
+      : {}),
+    ...(typeof value.showMenuBarIcon === "boolean"
+      ? { showMenuBarIcon: value.showMenuBarIcon }
+      : {}),
+    ...(isValidMenuBarDisplayMode(value.menuBarDisplayMode)
+      ? { menuBarDisplayMode: value.menuBarDisplayMode }
+      : {}),
+    ...(typeof value.enableNotifications === "boolean"
+      ? { enableNotifications: value.enableNotifications }
+      : {}),
+    ...(isValidNotificationThreshold(value.notificationThreshold)
+      ? { notificationThreshold: value.notificationThreshold }
       : {}),
     ...(typeof value.agentUsageEnabled === "boolean"
       ? { agentUsageEnabled: value.agentUsageEnabled }
@@ -371,6 +533,8 @@ export function parseConfigPatch(value: unknown): Partial<KuotaConfigFile> | nul
     ...(portfolio !== undefined ? { portfolio } : {}),
     ...(checkpoint ? { checkpoint } : {}),
     ...(ledgerSync ? { ledgerSync } : {}),
+    ...(alertRules !== undefined ? { alertRules } : {}),
+    ...(customProviders !== undefined ? { customProviders } : {}),
   };
 }
 
@@ -387,6 +551,8 @@ export function readConfigFile(path: string): KuotaConfigFile {
       const antigravityCachedSnapshots = parseAntigravityCachedSnapshots(
         data.antigravityCachedSnapshots,
       );
+      const alertRules = parseAlertRules(data.alertRules);
+      const customProviders = parseCustomProviders(data.customProviders);
       return {
         version:
           typeof data.version === "number" && Number.isSafeInteger(data.version) && data.version > 0
@@ -398,6 +564,18 @@ export function readConfigFile(path: string): KuotaConfigFile {
         endpoints: stringRecord(data.endpoints),
         visibility: booleanRecord(data.visibility),
         ...(Object.keys(keychainProviders).length > 0 ? { keychainProviders } : {}),
+        ...(typeof data.showMenuBarIcon === "boolean"
+          ? { showMenuBarIcon: data.showMenuBarIcon }
+          : {}),
+        ...(isValidMenuBarDisplayMode(data.menuBarDisplayMode)
+          ? { menuBarDisplayMode: data.menuBarDisplayMode }
+          : {}),
+        ...(typeof data.enableNotifications === "boolean"
+          ? { enableNotifications: data.enableNotifications }
+          : {}),
+        ...(isValidNotificationThreshold(data.notificationThreshold)
+          ? { notificationThreshold: data.notificationThreshold }
+          : {}),
         ...(typeof data.agentUsageEnabled === "boolean"
           ? { agentUsageEnabled: data.agentUsageEnabled }
           : {}),
@@ -418,6 +596,8 @@ export function readConfigFile(path: string): KuotaConfigFile {
         ...(portfolio ? { portfolio } : {}),
         ...(checkpoint ? { checkpoint } : {}),
         ledgerSync,
+        ...(alertRules !== null ? { alertRules } : {}),
+        ...(customProviders !== null ? { customProviders } : {}),
       };
     }
   } catch {
@@ -434,6 +614,27 @@ export async function writeConfigFile(
   config: Partial<KuotaConfigFile>,
   path: string,
 ): Promise<KuotaConfigFile> {
+  if (config.showMenuBarIcon !== undefined && typeof config.showMenuBarIcon !== "boolean") {
+    throw new TypeError("Invalid showMenuBarIcon configuration");
+  }
+  if (
+    config.menuBarDisplayMode !== undefined &&
+    !isValidMenuBarDisplayMode(config.menuBarDisplayMode)
+  ) {
+    throw new TypeError("Invalid menuBarDisplayMode configuration");
+  }
+  if (
+    config.enableNotifications !== undefined &&
+    typeof config.enableNotifications !== "boolean"
+  ) {
+    throw new TypeError("Invalid enableNotifications configuration");
+  }
+  if (
+    config.notificationThreshold !== undefined &&
+    !isValidNotificationThreshold(config.notificationThreshold)
+  ) {
+    throw new TypeError("Invalid notificationThreshold configuration");
+  }
   if (config.agentUsageEnabled !== undefined && typeof config.agentUsageEnabled !== "boolean") {
     throw new TypeError("Invalid agent usage configuration");
   }
@@ -455,9 +656,39 @@ export async function writeConfigFile(
   if (config.ledgerSync !== undefined && !parseLedgerSyncConfig(config.ledgerSync)) {
     throw new TypeError("Invalid ledgerSync configuration");
   }
+  let parsedAlertRules: AlertRuleConfig[] | undefined;
+  if (config.alertRules !== undefined) {
+    const parsed = parseAlertRules(config.alertRules);
+    if (!parsed) {
+      throw new TypeError("Invalid alertRules configuration");
+    }
+    parsedAlertRules = parsed;
+  }
+  let parsedCustomProviders: CustomProviderEntry[] | undefined;
+  if (config.customProviders !== undefined) {
+    const parsed = parseCustomProviders(config.customProviders);
+    if (!parsed) {
+      throw new TypeError("Invalid customProviders configuration");
+    }
+    parsedCustomProviders = parsed;
+  }
   const current = readConfigFile(path);
   const mergedKeychain = { ...current.keychainProviders, ...config.keychainProviders };
   const mergedPortfolio = config.portfolio ?? current.portfolio;
+  const resolvedShowMenuBarIcon =
+    config.showMenuBarIcon !== undefined ? config.showMenuBarIcon : current.showMenuBarIcon;
+  const resolvedMenuBarDisplayMode =
+    config.menuBarDisplayMode !== undefined
+      ? config.menuBarDisplayMode
+      : current.menuBarDisplayMode;
+  const resolvedEnableNotifications =
+    config.enableNotifications !== undefined
+      ? config.enableNotifications
+      : current.enableNotifications;
+  const resolvedNotificationThreshold =
+    config.notificationThreshold !== undefined
+      ? config.notificationThreshold
+      : current.notificationThreshold;
   const resolvedAgentUsage =
     config.agentUsageEnabled !== undefined ? config.agentUsageEnabled : current.agentUsageEnabled;
   const resolvedCliFallback =
@@ -477,6 +708,10 @@ export async function writeConfigFile(
     config.antigravityCachedSnapshots !== undefined
       ? { ...current.antigravityCachedSnapshots, ...config.antigravityCachedSnapshots }
       : current.antigravityCachedSnapshots;
+  const resolvedAlertRules =
+    parsedAlertRules !== undefined ? parsedAlertRules : current.alertRules;
+  const resolvedCustomProviders =
+    parsedCustomProviders !== undefined ? parsedCustomProviders : current.customProviders;
 
   const updated: KuotaConfigFile = {
     version: 1,
@@ -486,6 +721,18 @@ export async function writeConfigFile(
     endpoints: { ...current.endpoints, ...config.endpoints },
     visibility: { ...current.visibility, ...config.visibility },
     ...(Object.keys(mergedKeychain).length > 0 ? { keychainProviders: mergedKeychain } : {}),
+    ...(resolvedShowMenuBarIcon !== undefined
+      ? { showMenuBarIcon: resolvedShowMenuBarIcon }
+      : {}),
+    ...(resolvedMenuBarDisplayMode !== undefined
+      ? { menuBarDisplayMode: resolvedMenuBarDisplayMode }
+      : {}),
+    ...(resolvedEnableNotifications !== undefined
+      ? { enableNotifications: resolvedEnableNotifications }
+      : {}),
+    ...(resolvedNotificationThreshold !== undefined
+      ? { notificationThreshold: resolvedNotificationThreshold }
+      : {}),
     ...(resolvedAgentUsage !== undefined ? { agentUsageEnabled: resolvedAgentUsage } : {}),
     ...(resolvedCliFallback !== undefined ? { claudeCliFallbackEnabled: resolvedCliFallback } : {}),
     ...(resolvedClaudeKeychain !== undefined
@@ -500,6 +747,8 @@ export async function writeConfigFile(
     ...(current.checkpoint || config.checkpoint
       ? { checkpoint: { ...current.checkpoint, ...config.checkpoint } } : {}),
     ledgerSync: config.ledgerSync ?? current.ledgerSync ?? { directory: null },
+    ...(resolvedAlertRules !== undefined ? { alertRules: resolvedAlertRules } : {}),
+    ...(resolvedCustomProviders !== undefined ? { customProviders: resolvedCustomProviders } : {}),
   };
   const dir = dirname(path);
   await mkdir(dir, { recursive: true });

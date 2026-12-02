@@ -2,6 +2,7 @@ import * as React from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
 import { Badge } from "../ui/badge.js";
 import {
+  PROVIDER_CATALOG,
   resolveIdealPace,
   getProviderMeta,
   type QuotaForecastV1,
@@ -13,69 +14,87 @@ import { DropdownSelect } from "../ui/dropdown-select.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { TrendingUp, Clock, Layers, AlertTriangle, FileCode, X, Activity } from "lucide-react";
 
+export type HistoryRange = "7d" | "14d" | "30d";
+export type HistoryForecastMode = "all-window" | "recent-activity";
+
 export interface HistoryViewProps {
   events?: readonly QuotaHistoryEventV1[];
   forecasts?: readonly QuotaForecastV1[];
+  range?: HistoryRange;
+  mode?: HistoryForecastMode;
+  onRangeChange?: (range: HistoryRange) => void;
+  onModeChange?: (mode: HistoryForecastMode) => void;
+  onQueryChange?: (query: { range: HistoryRange; mode: HistoryForecastMode }) => void;
 }
 
-const DEFAULT_PROVIDERS = [
-  { id: "codex", name: "OpenAI Codex" },
-  { id: "claude", name: "Claude Code" },
-  { id: "antigravity", name: "Google Antigravity" },
-  { id: "opencodego", name: "OpenCode Go" },
-  { id: "openrouter", name: "OpenRouter" },
-  { id: "deepseek", name: "DeepSeek" },
-  { id: "mimo", name: "Xiaomi MiMo" },
-  { id: "kimi", name: "Kimi Moonshot" },
-  { id: "glm", name: "Zhipu GLM" },
-  { id: "minimax", name: "MiniMax" },
-  { id: "grok", name: "xAI Grok" },
-  { id: "openai", name: "OpenAI Platform" },
-];
-
-export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
-  // Derive list of all providers present in events
+export function HistoryView({
+  events = [],
+  forecasts = [],
+  range: rangeProp,
+  mode: modeProp,
+  onRangeChange,
+  onModeChange,
+  onQueryChange,
+}: HistoryViewProps) {
+  // Derive list of all providers present in events plus full catalog
   const presentProviders = Array.from(new Set(events.map((e) => e.provider))).filter(Boolean);
   const allProviderIds = Array.from(
-    new Set([...presentProviders, ...DEFAULT_PROVIDERS.map((p) => p.id)]),
+    new Set([...presentProviders, ...PROVIDER_CATALOG.map((p) => p.id)]),
   );
 
-  // Derive available windows for this provider
-  const initialProvider = allProviderIds[0] ?? "codex";
+  // Derive available windows for this provider from recorded history/forecasts
+  const initialProvider = allProviderIds[0] ?? PROVIDER_CATALOG[0]?.id ?? "codex";
   const initialWindows = Array.from(
-    new Set(
-      events
-        .filter((e) => e.provider === initialProvider && "windowId" in e && e.windowId)
-        .map((e: any) => e.windowId),
-    ),
+    new Set([
+      ...events
+        .filter(
+          (e) =>
+            e.provider === initialProvider &&
+            "windowId" in e &&
+            e.windowId &&
+            e.windowId !== "*",
+        )
+        .map((e) => e.windowId),
+      ...forecasts
+        .filter((f) => f.provider === initialProvider && f.windowId && f.windowId !== "*")
+        .map((f) => f.windowId),
+    ]),
   );
-  const fallbackWindow = initialWindows[0] ?? "weekly";
+  const fallbackWindow = initialWindows[0] ?? "";
 
   let provider = initialProvider;
   let setProvider: (p: string) => void = () => {};
   let windowId = fallbackWindow;
   let setWindowId: (w: string) => void = () => {};
-  let range = "7d";
-  let setRange: (r: string) => void = () => {};
-  let mode: "all-window" | "recent-activity" = "all-window";
-  let setMode: (m: "all-window" | "recent-activity") => void = () => {};
+  let range: HistoryRange = rangeProp ?? "7d";
+  let setRange: (r: HistoryRange) => void = () => {};
+  let mode: HistoryForecastMode = modeProp ?? "all-window";
+  let setMode: (m: HistoryForecastMode) => void = () => {};
   let inspectingSnapshot: QuotaHistoryEventV1 | null = null;
   let setInspectingSnapshot: (s: QuotaHistoryEventV1 | null) => void = () => {};
 
   try {
     const [p, sp] = React.useState<string>(initialProvider);
     const [w, sw] = React.useState<string>(fallbackWindow);
-    const [r, sr] = React.useState<string>("7d");
-    const [m, sm] = React.useState<"all-window" | "recent-activity">("all-window");
+    const [r, sr] = React.useState<HistoryRange>(rangeProp ?? "7d");
+    const [m, sm] = React.useState<HistoryForecastMode>(modeProp ?? "all-window");
     const [snap, ssnap] = React.useState<QuotaHistoryEventV1 | null>(null);
+
+    React.useEffect(() => {
+      if (rangeProp !== undefined) sr(rangeProp);
+    }, [rangeProp]);
+
+    React.useEffect(() => {
+      if (modeProp !== undefined) sm(modeProp);
+    }, [modeProp]);
 
     provider = p;
     setProvider = sp;
     windowId = w;
     setWindowId = sw;
-    range = r;
+    range = rangeProp ?? r;
     setRange = sr;
-    mode = m;
+    mode = modeProp ?? m;
     setMode = sm;
     inspectingSnapshot = snap;
     setInspectingSnapshot = ssnap;
@@ -83,35 +102,57 @@ export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
     // Headless test without React dispatcher
   }
 
+  const collectWindows = (targetProvider: string): string[] => {
+    const wins = new Set<string>();
+    for (const e of events) {
+      if (e.provider === targetProvider && "windowId" in e && e.windowId && e.windowId !== "*") {
+        wins.add(e.windowId);
+      }
+    }
+    for (const f of forecasts) {
+      if (f.provider === targetProvider && f.windowId && f.windowId !== "*") {
+        wins.add(f.windowId);
+      }
+    }
+    return Array.from(wins);
+  };
+
   // Windows for current provider
-  const availableWindows = React.useMemo
-    ? (() => {
-        try {
-          return React.useMemo(() => {
-            const wins = new Set<string>();
-            for (const e of events) {
-              if (e.provider === provider && "windowId" in e && e.windowId) {
-                wins.add(e.windowId);
-              }
-            }
-            const list = Array.from(wins);
-            return list.length > 0 ? list : ["primary", "weekly"];
-          }, [events, provider]);
-        } catch {
-          return ["primary", "weekly"];
-        }
-      })()
-    : ["primary", "weekly"];
+  let availableWindows: string[];
+  try {
+    availableWindows = React.useMemo(
+      () => collectWindows(provider),
+      [events, forecasts, provider],
+    );
+  } catch {
+    availableWindows = collectWindows(provider);
+  }
 
   try {
     React.useEffect(() => {
-      if (!availableWindows.includes(windowId) && availableWindows.length > 0) {
+      if (availableWindows.length > 0 && !availableWindows.includes(windowId)) {
         setWindowId(availableWindows[0]!);
+      } else if (availableWindows.length === 0 && windowId !== "") {
+        setWindowId("");
       }
     }, [availableWindows, windowId]);
   } catch {
     // headless test
   }
+
+  const handleRangeChange = (nextRangeRaw: string) => {
+    const nextRange = nextRangeRaw as HistoryRange;
+    setRange(nextRange);
+    onRangeChange?.(nextRange);
+    onQueryChange?.({ range: nextRange, mode });
+  };
+
+  const handleModeChange = (nextModeRaw: string) => {
+    const nextMode = nextModeRaw as HistoryForecastMode;
+    setMode(nextMode);
+    onModeChange?.(nextMode);
+    onQueryChange?.({ range, mode: nextMode });
+  };
 
   // Time filtering
   const rangeDays = range === "30d" ? 30 : range === "14d" ? 14 : 7;
@@ -246,8 +287,8 @@ export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
     };
   })();
 
-  const providerMeta = DEFAULT_PROVIDERS.find((p) => p.id === provider);
-  const providerDisplayName = providerMeta ? providerMeta.name : provider;
+  const providerMeta = getProviderMeta(provider);
+  const providerDisplayName = providerMeta.name;
 
   return (
     <div className="flex flex-col space-y-6">
@@ -293,17 +334,21 @@ export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
               value={windowId}
               onChange={setWindowId}
               popoverWidth="min-w-[170px]"
-              options={availableWindows.map((w) => ({
-                value: w,
-                label: w,
-              }))}
+              options={
+                availableWindows.length > 0
+                  ? availableWindows.map((w) => ({
+                      value: w,
+                      label: w,
+                    }))
+                  : [{ value: "", label: "No recorded windows" }]
+              }
             />
 
             {/* Range Custom Dropdown */}
             <DropdownSelect
               labelPrefix="Range:"
               value={range}
-              onChange={setRange}
+              onChange={handleRangeChange}
               popoverWidth="min-w-[160px]"
               options={[
                 { value: "7d", label: "Last 7 days" },
@@ -316,7 +361,7 @@ export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
             <DropdownSelect
               labelPrefix="Forecast mode:"
               value={mode}
-              onChange={(m) => setMode(m as any)}
+              onChange={handleModeChange}
               popoverWidth="min-w-[250px]"
               options={[
                 { value: "all-window", label: "All-window (full epoch)" },
@@ -350,7 +395,8 @@ export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
                   Quota Usage — History & Forecast
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-                  {providerDisplayName} ({windowId}). Real immutable measurements from local JSONL
+                  {providerDisplayName}
+                  {windowId ? ` (${windowId})` : ""}. Real immutable measurements from local JSONL
                   journal. Forecast model: {mode}.
                 </CardDescription>
               </div>
@@ -670,7 +716,7 @@ export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
                 </div>
                 <div className="text-xs text-slate-500 dark:text-zinc-400">
                   {latestEvent
-                    ? `${latestEvent.usedPercent}% of ${windowId} quota consumed`
+                    ? `${latestEvent.usedPercent}% of ${windowId || "selected"} quota consumed`
                     : "Awaiting first sample"}
                 </div>
               </div>
@@ -918,11 +964,10 @@ export function HistoryView({ events = [], forecasts = [] }: HistoryViewProps) {
           <span className="font-semibold text-amber-700 dark:text-amber-300">
             Continuous Local History:
           </span>{" "}
-          All snapshots are strictly stored locally in append-only JSONL files at{" "}
-          <code className="font-mono text-amber-700 dark:text-amber-300">
-            ~/Library/Application Support/kuota/history/
-          </code>
-          . No usage data or API keys are ever transmitted off this device.
+          All snapshots are strictly stored locally in append-only JSONL files inside your local
+          Kuota application data directory (
+          <code className="font-mono text-amber-700 dark:text-amber-300">kuota/history/</code>
+          ). No usage data or API keys are ever transmitted off this device.
         </div>
       </div>
 

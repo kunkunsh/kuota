@@ -249,4 +249,83 @@ describe("aggregateQuota golden vectors", () => {
     expect(grouped.get("claude")?.members).toHaveLength(2);
     expect(grouped.get("codex")?.members).toHaveLength(1);
   });
+
+  it("createDefaultPortfolio prefers primary gemini.* window for Antigravity without averaging claude-gpt", () => {
+    const now = new Date("2026-11-27T00:00:00.000Z");
+    const agySnapshot: QuotaSnapshot = {
+      provider: "antigravity",
+      status: "ok",
+      fetchedAt: now.toISOString(),
+      source: "agy-cli-print",
+      billingModel: "subscription",
+      planType: "Ultra",
+      windows: [
+        {
+          windowId: "gemini.weekly",
+          usedPercent: 2,
+          remainingPercent: 98,
+          resetAt: "2026-12-01T00:00:00.000Z",
+          windowSeconds: 604_800,
+          durationSource: "catalog",
+          cadence: "weekly",
+          scope: "family",
+          scopeLabel: "Gemini",
+        },
+        {
+          windowId: "claude-gpt.weekly",
+          usedPercent: 100,
+          remainingPercent: 0,
+          resetAt: "2026-12-01T00:00:00.000Z",
+          windowSeconds: 604_800,
+          durationSource: "catalog",
+          cadence: "weekly",
+          scope: "family",
+          scopeLabel: "Claude + GPT",
+        },
+        {
+          windowId: "gemini.5h",
+          usedPercent: 10,
+          remainingPercent: 90,
+          resetAt: "2026-11-27T04:00:00.000Z",
+          windowSeconds: 18_000,
+          durationSource: "catalog",
+          cadence: "session",
+          scope: "family",
+          scopeLabel: "Gemini",
+        },
+        {
+          windowId: "claude-gpt.5h",
+          usedPercent: 80,
+          remainingPercent: 20,
+          resetAt: "2026-11-27T04:00:00.000Z",
+          windowSeconds: 18_000,
+          durationSource: "catalog",
+          cadence: "session",
+          scope: "family",
+          scopeLabel: "Claude + GPT",
+        },
+      ],
+      errorCode: null,
+    };
+
+    const budgetPortfolio = createDefaultPortfolio([agySnapshot], { horizon: "budget" });
+    expect(budgetPortfolio.members[0]?.windowId).toBe("gemini.weekly");
+
+    const budgetAgg = aggregateQuota([agySnapshot], budgetPortfolio, now);
+    expect(budgetAgg.members[0]?.windowId).toBe("gemini.weekly");
+    expect(budgetAgg.remaining).toBeCloseTo(0.98, 5);
+
+    const sessionPortfolio = createDefaultPortfolio([agySnapshot], { horizon: "session" });
+    expect(sessionPortfolio.members[0]?.windowId).toBe("gemini.5h");
+
+    const sessionAgg = aggregateQuota([agySnapshot], sessionPortfolio, now);
+    expect(sessionAgg.members[0]?.windowId).toBe("gemini.5h");
+    expect(sessionAgg.remaining).toBeCloseTo(0.9, 5);
+
+    const overridePortfolio = createDefaultPortfolio([agySnapshot], {
+      horizon: "budget",
+      overrides: [{ providerId: "antigravity", windowId: "claude-gpt.weekly" }],
+    });
+    expect(overridePortfolio.members[0]?.windowId).toBe("claude-gpt.weekly");
+  });
 });

@@ -18,7 +18,22 @@ describe("Kokonut UI Loader Component", () => {
     const children = React.Children.toArray(rendered.props.children) as React.ReactElement<any>[];
     const ringContainer = children[0];
     expect(ringContainer?.props?.className).toContain("size-5");
-    expect(ringContainer?.props?.className).toContain("text-emerald-400");
+    expect(ringContainer?.props?.className).toContain("text-emerald-600");
+    expect(ringContainer?.props?.className).toContain("dark:text-emerald-400");
+  });
+
+  it("uses light-mode-visible contrast classes for default rings, title, and subtitle", () => {
+    const rendered = Loader({
+      size: "md",
+      title: "Connecting",
+      subtitle: "Sampling",
+    });
+    const html = JSON.stringify(rendered.props);
+    expect(html).toContain("text-zinc-900 dark:text-white");
+    expect(html).toContain("text-zinc-900");
+    expect(html).toContain("dark:text-white/95");
+    expect(html).toContain("text-zinc-600");
+    expect(html).toContain("dark:text-zinc-400");
   });
 
   it("renders title and subtitle when provided", () => {

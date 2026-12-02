@@ -16,7 +16,7 @@ const STORAGE_KEY = "kuota-color-theme";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = React.useState<ThemeMode>(() => {
-    if (typeof window === "undefined") return "dark";
+    if (typeof window === "undefined") return "system";
     try {
       const stored = localStorage.getItem(STORAGE_KEY) as ThemeMode | null;
       if (stored === "dark" || stored === "light" || stored === "system") {
@@ -25,7 +25,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore localStorage read errors in restricted contexts
     }
-    return "dark";
+    return "system";
   });
 
   const [systemIsDark, setSystemIsDark] = React.useState<boolean>(() => {
@@ -51,6 +51,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.classList.remove("dark", "light");
     root.classList.add(resolvedTheme);
     root.style.colorScheme = resolvedTheme;
+    root.style.backgroundColor = resolvedTheme === "dark" ? "#0b0d12" : "#f4f5f8";
 
     // Update dynamic favicon link if present
     const favicon = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
@@ -70,8 +71,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleTheme = React.useCallback(() => {
-    setThemeState((prev) => (prev === "dark" ? "light" : "dark"));
-  }, []);
+    setThemeState((prev) => {
+      const current = prev === "system" ? (systemIsDark ? "dark" : "light") : prev;
+      return current === "dark" ? "light" : "dark";
+    });
+  }, [systemIsDark]);
 
   const value = React.useMemo<ThemeContextValue>(
     () => ({

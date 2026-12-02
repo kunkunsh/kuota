@@ -8,6 +8,7 @@ import type {
   QuotaSnapshot,
 } from "@kuota/core";
 import { MenuBarPopoverView } from "./components/views/menu-bar-popover-view.js";
+import type { HistoryForecastMode, HistoryRange } from "./components/views/history-view.js";
 import { createKuotaRouter, KuotaRouterProvider, type KuotaRouterContext } from "./router.js";
 
 export type DashboardRoute =
@@ -32,6 +33,12 @@ export interface KuotaDashboardProps {
   historyEvents?: readonly QuotaHistoryEventV1[];
   events?: readonly QuotaHistoryEventV1[];
   forecasts?: readonly QuotaForecastV1[];
+  historyRange?: HistoryRange;
+  forecastMode?: HistoryForecastMode;
+  onHistoryQueryChange?: (query: {
+    range: HistoryRange;
+    mode: HistoryForecastMode;
+  }) => void | Promise<void>;
   series?: Readonly<Record<string, readonly number[]>>;
   statusError?: string | null;
   now?: Date;
@@ -150,6 +157,9 @@ function KuotaDashboardInner({
   historyEvents,
   events,
   forecasts = [],
+  historyRange,
+  forecastMode,
+  onHistoryQueryChange,
   series = {},
   statusError = null,
   now = new Date(),
@@ -198,6 +208,9 @@ function KuotaDashboardInner({
       snapshots,
       historyEvents: resolvedEvents,
       forecasts,
+      historyRange,
+      forecastMode,
+      onHistoryQueryChange,
       series,
       statusError,
       now,
@@ -217,6 +230,9 @@ function KuotaDashboardInner({
       snapshots,
       resolvedEvents,
       forecasts,
+      historyRange,
+      forecastMode,
+      onHistoryQueryChange,
       series,
       statusError,
       now,

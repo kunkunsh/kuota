@@ -1,20 +1,39 @@
 /**
- * Shows locally observed agent sessions, usage totals, and token trends.
+ * Shows locally observed agent sessions, usage totals, API-equivalent value,
+ * ROI multiplier, cache efficiency, top models/projects, and token trends.
  * Refreshes only while this route is mounted and never renders conversation content.
  */
 import * as React from "react";
 import { RefreshCw } from "lucide-react";
 import {
-  AGENT_USAGE_PERIODS,
+  getProviderBrandColor,
+  SERIES_BRAND_COLORS_DARK,
+  SERIES_BRAND_COLORS_LIGHT,
   type AgentLiveSession,
   type AgentUsagePeriod,
+  type AgentUsageShare,
   type AgentUsageSnapshotV1,
+  type QuotaSnapshot,
 } from "@kuota/core";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.js";
 import { Badge } from "../ui/badge.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { TokenBarChart } from "../charts/token-bar-chart.js";
 import { AgentUsageTrend } from "../charts/agent-usage-trend.js";
+import { ActivityTerrain } from "../charts/activity-terrain.js";
+import { useTheme } from "../../lib/theme.js";
+import { cn } from "../../lib/utils.js";
+import {
+  buildAgentActivityTerrain,
+  computeActivitySummary,
+  computeCacheHitPercent,
+  computeRoiMultiplier,
+  computeSubscriptionMonthlySpend,
+  computeTokensTotal,
+  formatCompactTokens,
+  formatCompactUsd,
+  formatShortDateKey,
+} from "../../lib/usage-metrics.js";
 
 const PROVIDER_LABELS = {
   codex: "Codex",
@@ -23,7 +42,14 @@ const PROVIDER_LABELS = {
   opencode: "OpenCode",
 } as const;
 
+const PERIOD_OPTIONS: readonly { readonly id: AgentUsagePeriod; readonly label: string }[] = [
+  { id: "today", label: "Today (1d)" },
+  { id: "week", label: "7 days" },
+  { id: "month", label: "30 days" },
+];
+
 export interface UsageViewProps {
+  readonly snapshots?: readonly QuotaSnapshot[];
   readonly agentUsage?: AgentUsageSnapshotV1 | null;
   readonly agentUsageEnabled?: boolean;
   readonly agentUsageError?: string | null;
@@ -31,6 +57,7 @@ export interface UsageViewProps {
   readonly onAgentUsageEnable?: () => void | Promise<void>;
   readonly onAgentUsageClear?: () => void | Promise<void>;
   readonly now?: Date;
+  readonly defaultPeriod?: AgentUsagePeriod;
 }
 
 export function shouldRefreshAgentUsage(
@@ -55,7 +82,7 @@ export function formatAgentElapsedTime(startedAt: string, now: Date): string {
 }
 
 function tokenTotal(session: AgentLiveSession): number {
-  return session.tokens.input + session.tokens.cacheRead + session.tokens.cacheWrite + session.tokens.output;
+  return computeTokensTotal(session.tokens);
 }
 
 function tokenDescription(session: AgentLiveSession): string {
@@ -74,6 +101,30 @@ function costLabel(session: AgentLiveSession): string {
   ].filter((label): label is string => label !== null);
   if (labels.length > 0) return labels.join(" · ");
   return session.unpricedRecords > 0 ? "Cost unavailable" : "No cost data";
+}
+
+function shareCostText(share: AgentUsageShare): string {
+  if (share.totals.estimatedUsd !== null) {
+    return formatCompactUsd(share.totals.estimatedUsd);
+  }
+  if (share.totals.reportedUsd !== null) {
+    return formatCompactUsd(share.totals.reportedUsd);
+  }
+  return "—";
+}
+
+function shareCostTitle(share: AgentUsageShare): string | undefined {
+  const parts: string[] = [];
+  if (share.totals.estimatedUsd !== null) {
+    parts.push(`API estimate $${share.totals.estimatedUsd.toFixed(2)}`);
+  }
+  if (share.totals.reportedUsd !== null) {
+    parts.push(`Provider reported $${share.totals.reportedUsd.toFixed(2)}`);
+  }
+  if (share.totals.unpricedRecords > 0) {
+    parts.push(`${share.totals.unpricedRecords} unpriced`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 function disabledContent(onEnable: UsageViewProps["onAgentUsageEnable"]) {
@@ -133,6 +184,7 @@ function errorNotice(error: string | null | undefined) {
 }
 
 export function UsageView({
+  snapshots = [],
   agentUsage = null,
   agentUsageEnabled = false,
   agentUsageError = null,
@@ -140,8 +192,10 @@ export function UsageView({
   onAgentUsageEnable,
   onAgentUsageClear,
   now,
+  defaultPeriod = "today",
 }: UsageViewProps) {
-  const [period, setPeriod] = React.useState<AgentUsagePeriod>("today");
+  const { resolvedTheme } = useTheme();
+  const [period, setPeriod] = React.useState<AgentUsagePeriod>(defaultPeriod);
   const [localNow, setLocalNow] = React.useState(() => now ?? new Date());
   const [showAllLive, setShowAllLive] = React.useState(false);
   const displayNow = localNow;
@@ -193,20 +247,59 @@ export function UsageView({
   }
 
   const liveSessions = agentUsage.live;
-  const totalTokens = totals === undefined
-    ? 0
-    : totals.tokens.input + totals.tokens.cacheRead + totals.tokens.cacheWrite + totals.tokens.output;
+  const totalTokens = computeTokensTotal(totals?.tokens);
+  const compactTokens = formatCompactTokens(totalTokens);
+  const cacheHitPct = computeCacheHitPercent(totals?.tokens);
+  const monthlySpend = computeSubscriptionMonthlySpend(snapshots);
+  const roiMultiplier = computeRoiMultiplier(totals?.estimatedUsd, monthlySpend, period);
+  const activePeriodLabel =
+    PERIOD_OPTIONS.find((opt) => opt.id === period)?.label ?? period;
+
+  const periodProviders = selectedPeriod?.providers ?? [];
+  const topModels = (selectedPeriod?.models ?? []).slice(0, 5);
+  const maxModelTokens = Math.max(1, ...topModels.map((share) => computeTokensTotal(share.totals.tokens)));
+  const topProjects = (selectedPeriod?.projects ?? []).slice(0, 5);
+  const maxProjectTokens = Math.max(1, ...topProjects.map((share) => computeTokensTotal(share.totals.tokens)));
+  const projectPalette =
+    resolvedTheme === "dark" ? SERIES_BRAND_COLORS_DARK : SERIES_BRAND_COLORS_LIGHT;
+
+  const activitySummary = computeActivitySummary(agentUsage.days, displayNow);
+  const terrainPoints = buildAgentActivityTerrain(agentUsage.days);
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">Agent usage</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
+            Agent usage
+          </h2>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
             Local session activity, token counts, and cost provenance.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Agent usage period"
+            className="inline-flex rounded-[9px] border border-[var(--app-border)] bg-[var(--app-track)] p-0.5 text-xs"
+          >
+            {PERIOD_OPTIONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={period === item.id}
+                onClick={() => setPeriod(item.id)}
+                className={cn(
+                  "rounded-[7px] px-2.5 py-1 transition-colors cursor-pointer",
+                  period === item.id
+                    ? "bg-[var(--app-surface)] text-[var(--app-text)] shadow-[0_0_0_1px_var(--app-border-strong)] font-medium"
+                    : "text-[var(--app-text-muted)] hover:text-[var(--app-text)]",
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
           {onAgentUsageRefresh !== undefined && (
             <button
               type="button"
@@ -237,6 +330,99 @@ export function UsageView({
         API estimates use public API rates and are not a subscription bill. Provider-reported costs stay separate.
       </div>
 
+      {/* Hero Spending / API Value Card */}
+      <Card>
+        <CardContent className="p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-[var(--app-text-muted)]">
+              <span className="font-semibold text-[var(--app-text)]">API-equivalent value</span>
+              <Badge variant="outline" className="text-[11px] font-medium">
+                {activePeriodLabel}
+              </Badge>
+            </div>
+            {roiMultiplier !== null && (
+              <Badge
+                variant="success"
+                className="tabular-nums"
+                title={
+                  monthlySpend !== null
+                    ? `Estimated API value divided by prorated $${monthlySpend.toFixed(0)}/mo subscription spend`
+                    : undefined
+                }
+              >
+                {roiMultiplier}× ROI
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <span
+              className="text-3xl font-semibold tracking-[-0.02em] tabular-nums text-[var(--app-text)]"
+              title={
+                totals?.estimatedUsd !== null && totals?.estimatedUsd !== undefined
+                  ? `$${totals.estimatedUsd.toFixed(2)}`
+                  : undefined
+              }
+            >
+              {totals?.estimatedUsd === null || totals?.estimatedUsd === undefined
+                ? "Unavailable"
+                : `≥ ${formatCompactUsd(totals.estimatedUsd)}`}
+            </span>
+            {totals?.estimatedUsd !== null &&
+              totals?.estimatedUsd !== undefined &&
+              totals.estimatedUsd >= 1_000 && (
+                <span className="text-xs text-[var(--app-text-tertiary)] tabular-nums">
+                  ($
+                  {totals.estimatedUsd.toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{" "}
+                  exact)
+                </span>
+              )}
+          </div>
+
+          <div className="flex h-2 gap-1">
+            {periodProviders.length > 0 ? (
+              periodProviders.map((p, i) => (
+                <div
+                  key={p.id}
+                  className="rounded-full transition-all"
+                  style={{
+                    flex: Math.max(2, p.sharePercent),
+                    backgroundColor: getProviderBrandColor(p.name, resolvedTheme, i),
+                  }}
+                  title={`${PROVIDER_LABELS[p.provider ?? "codex"] ?? p.name}: ${computeTokensTotal(p.totals.tokens).toLocaleString()} tokens (${p.sharePercent.toFixed(1)}%)`}
+                />
+              ))
+            ) : (
+              <div className="flex-1 rounded-full bg-[var(--app-track)]" />
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-text-muted)]">
+            <span className="tabular-nums" title={`${totalTokens.toLocaleString()} tokens`}>
+              {compactTokens} tokens · {cacheHitPct}% from cache
+            </span>
+            {periodProviders.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--app-text-tertiary)]">
+                {periodProviders.map((p, i) => (
+                  <span key={p.id} className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: getProviderBrandColor(p.name, resolvedTheme, i) }}
+                      aria-hidden="true"
+                    />
+                    <span>{PROVIDER_LABELS[p.provider ?? "codex"] ?? p.name}</span>
+                    <span className="tabular-nums">{p.sharePercent.toFixed(0)}%</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
           <div>
@@ -260,18 +446,18 @@ export function UsageView({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                      <ProviderIcon
-                        provider={session.provider}
-                        size={15}
-                        className="mr-1.5 align-[-2px]"
-                        aria-hidden="true"
-                      />
+                        <ProviderIcon
+                          provider={session.provider}
+                          size={15}
+                          className="mr-1.5 align-[-2px]"
+                          aria-hidden="true"
+                        />
                         {PROVIDER_LABELS[session.provider]}
                       </span>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" aria-hidden="true" />
-                      Working
-                    </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" aria-hidden="true" />
+                        Working
+                      </span>
                       <span className="font-mono text-slate-600 dark:text-zinc-300">{session.model}</span>
                       <span className="text-slate-500 dark:text-zinc-400">· {session.project || "Project unavailable"}</span>
                     </div>
@@ -303,19 +489,29 @@ export function UsageView({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Total tokens</CardDescription>
-            <CardTitle className="text-xl">{totalTokens.toLocaleString()}</CardTitle>
+            <CardTitle className="text-xl tabular-nums" title={totalTokens.toLocaleString()}>
+              {compactTokens}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400">
-            {totals?.recordCount ?? 0} usage records · {period}
+          <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+            {totalTokens >= 1000 ? `${totalTokens.toLocaleString()} · ` : ""}
+            {totals?.recordCount ?? 0} usage records · {activePeriodLabel}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>API-equivalent estimate</CardDescription>
-            <CardTitle className="text-xl">
+            <CardTitle
+              className="text-xl tabular-nums"
+              title={
+                totals?.estimatedUsd === null || totals?.estimatedUsd === undefined
+                  ? undefined
+                  : `$${totals.estimatedUsd.toFixed(2)}`
+              }
+            >
               {totals?.estimatedUsd === null || totals?.estimatedUsd === undefined
                 ? "Unavailable"
-                : `$${totals.estimatedUsd.toFixed(2)}`}
+                : formatCompactUsd(totals.estimatedUsd)}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400">
@@ -324,27 +520,186 @@ export function UsageView({
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Provider-reported cost</CardDescription>
-            <CardTitle className="text-xl">
-              {totals?.reportedUsd === null || totals?.reportedUsd === undefined
-                ? "Unavailable"
-                : `$${totals.reportedUsd.toFixed(2)}`}
-            </CardTitle>
+            <CardDescription>Cache efficiency</CardDescription>
+            <CardTitle className="text-xl tabular-nums">{cacheHitPct}%</CardTitle>
           </CardHeader>
-          <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400">
-            Reported values are kept separate from estimates
+          <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+            {formatCompactTokens(totals?.tokens.cacheRead ?? 0)} cache read · {activePeriodLabel}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Unknown prices</CardDescription>
-            <CardTitle className="text-xl">{totals?.unpricedRecords ?? 0}</CardTitle>
+            <CardDescription>Provider-reported cost</CardDescription>
+            <CardTitle
+              className="text-xl tabular-nums"
+              title={
+                totals?.reportedUsd === null || totals?.reportedUsd === undefined
+                  ? undefined
+                  : `$${totals.reportedUsd.toFixed(2)}`
+              }
+            >
+              {totals?.reportedUsd === null || totals?.reportedUsd === undefined
+                ? "Unavailable"
+                : formatCompactUsd(totals.reportedUsd)}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400">
-            Records without an applicable price table entry
+          <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+            {totals?.unpricedRecords ?? 0} unpriced · separate from estimates
           </CardContent>
         </Card>
       </div>
+
+      {/* Models & Projects side-by-side cards */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div>
+              <CardTitle className="text-sm">Models</CardTitle>
+              <CardDescription>Top 5 models · {activePeriodLabel}</CardDescription>
+            </div>
+            <Badge variant="outline">{topModels.length}</Badge>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {topModels.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+                No model usage recorded for this period
+              </p>
+            ) : (
+              topModels.map((share, index) => {
+                const shareTokens = computeTokensTotal(share.totals.tokens);
+                const widthPct = Math.max(4, Math.round((shareTokens / maxModelTokens) * 100));
+                const barColor = getProviderBrandColor(
+                  share.provider ?? "codex",
+                  resolvedTheme,
+                  index,
+                );
+                return (
+                  <div key={share.id} className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {share.provider && (
+                          <ProviderIcon
+                            provider={share.provider}
+                            size={14}
+                            className="shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="truncate font-medium text-[var(--app-text)]">
+                          {share.name}
+                        </span>
+                      </div>
+                      <span
+                        className="shrink-0 text-[11px] text-[var(--app-text-muted)] tabular-nums"
+                        title={[`${shareTokens.toLocaleString()} tokens`, shareCostTitle(share)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
+                        {formatCompactTokens(shareTokens)} · {shareCostText(share)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--app-track)]">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${widthPct}%`, backgroundColor: barColor }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <div>
+              <CardTitle className="text-sm">Projects</CardTitle>
+              <CardDescription>Top 5 projects · {activePeriodLabel}</CardDescription>
+            </div>
+            <Badge variant="outline">{topProjects.length}</Badge>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {topProjects.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+                No project usage recorded for this period
+              </p>
+            ) : (
+              topProjects.map((share, index) => {
+                const shareTokens = computeTokensTotal(share.totals.tokens);
+                const widthPct = Math.max(4, Math.round((shareTokens / maxProjectTokens) * 100));
+                const barColor = projectPalette[index % projectPalette.length] ?? "#3CCFB4";
+                return (
+                  <div key={share.id} className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium text-[var(--app-text)]">
+                        {share.name || "Project unavailable"}
+                      </span>
+                      <span
+                        className="shrink-0 text-[11px] text-[var(--app-text-muted)] tabular-nums"
+                        title={[`${shareTokens.toLocaleString()} tokens`, shareCostTitle(share)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
+                        {formatCompactTokens(shareTokens)} · {shareCostText(share)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--app-track)]">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${widthPct}%`, backgroundColor: barColor }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Activity Heatmap & Streak */}
+      <Card>
+        <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3 pb-3">
+          <div>
+            <CardTitle className="text-sm">Activity &amp; Streak</CardTitle>
+            <CardDescription>91-day local coding activity</CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <Badge variant="warning" className="tabular-nums">
+              🔥 {activitySummary.currentStreakDays}d
+            </Badge>
+            <span className="text-[var(--app-text-muted)] tabular-nums">
+              Active days:{" "}
+              <strong className="font-semibold text-[var(--app-text)]">
+                {activitySummary.activeDaysCount}
+              </strong>
+            </span>
+            <span
+              className="text-[var(--app-text-muted)] tabular-nums"
+              title={
+                activitySummary.busiestDay
+                  ? `${activitySummary.busiestDay.tokens.toLocaleString()} tokens`
+                  : undefined
+              }
+            >
+              Busiest day:{" "}
+              <strong className="font-semibold text-[var(--app-text)]">
+                {activitySummary.busiestDay
+                  ? `${formatShortDateKey(activitySummary.busiestDay.date)} · ${formatCompactTokens(activitySummary.busiestDay.tokens)}`
+                  : "—"}
+              </strong>
+            </span>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <ActivityTerrain
+            title="Activity"
+            subtitle={`91-day local history · ${formatCompactTokens(activitySummary.totalTokens)} tokens`}
+            data={terrainPoints}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
@@ -352,23 +707,7 @@ export function UsageView({
             <CardTitle className="text-sm">Trend</CardTitle>
             <CardDescription>Token activity by local hour or day</CardDescription>
           </div>
-          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
-            <span>Period</span>
-            <select
-              aria-label="Agent usage period"
-              value={period}
-              onChange={(event) => {
-                const next = event.currentTarget.value;
-                const match = AGENT_USAGE_PERIODS.find((candidate) => candidate === next);
-                if (match !== undefined) setPeriod(match);
-              }}
-              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900"
-            >
-              {AGENT_USAGE_PERIODS.map((item) => (
-                <option key={item} value={item}>{item[0]?.toUpperCase()}{item.slice(1)}</option>
-              ))}
-            </select>
-          </label>
+          <Badge variant="outline">{activePeriodLabel}</Badge>
         </CardHeader>
         <CardContent>
           <AgentUsageTrend snapshot={agentUsage} period={period} />
