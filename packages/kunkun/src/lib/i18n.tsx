@@ -2,6 +2,7 @@ import * as React from "react";
 import { Globe } from "lucide-react";
 import { cn } from "./utils.js";
 import {
+  getLastHostLocale,
   normalizeLanguage,
   readInitialHostLocale,
   subscribeKunkunLocaleChanges,
@@ -229,9 +230,24 @@ export const translations: Record<Language, Record<string, string>> = {
 
 const I18nContext = React.createContext<I18nContextValue | null>(null);
 
+/**
+ * One language store per page. A nested provider (for example the dev entry wrapping
+ * KuotaDashboard, which has its own) reuses the store above it instead of starting a second one,
+ * so the visible tree always follows the store the Kunkun host updates.
+ */
 export function I18nProvider({ children }: { children: React.ReactNode }) {
+  const parent = React.useContext(I18nContext);
+  if (parent) {
+    return <>{children}</>;
+  }
+  return <I18nStoreProvider>{children}</I18nStoreProvider>;
+}
+
+function I18nStoreProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = React.useState<Language>(() => {
-    const hostLocale = readInitialHostLocale();
+    // Host hint (URL / global) first, then the last locale the host delivered to this page, so a
+    // provider mounted after a locale.changed still shows it; then the stored or browser choice.
+    const hostLocale = readInitialHostLocale() ?? getLastHostLocale();
     if (hostLocale) {
       return hostLocale;
     }

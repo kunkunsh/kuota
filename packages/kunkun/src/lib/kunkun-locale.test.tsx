@@ -5,6 +5,7 @@ import { I18nProvider, useI18n } from "./i18n.js";
 import {
   extractLocaleFromEventPayload,
   readInitialHostLocale,
+  resetLastHostLocale,
   subscribeKunkunLocaleChanges,
 } from "./kunkun-locale.js";
 
@@ -257,6 +258,7 @@ function I18nProbe() {
 }
 
 beforeEach(() => {
+  resetLastHostLocale();
   delete (globalThis as Record<string, unknown>).__KUNKUN_LOCALE__;
   delete (globalThis as Record<string, unknown>).__KUNKUN_HOST_EVENTS__;
   delete (globalThis as Record<string, unknown>).kunkun;
@@ -592,8 +594,94 @@ describe("subscribeKunkunLocaleChanges embedded Kunkun frame bridge", () => {
 
       unsubscribe();
     } finally {
-      vi.doUnmock("@kunkunsh/api/frame");
+      vi.doMock("@kunkunsh/api/frame", () => ({
+        connectHost: frameBridge.connectHost,
+        events: frameBridge.events,
+      }));
       vi.resetModules();
     }
+  });
+});
+
+describe("providers mounted around a host locale.changed", () => {
+  /** Browser storage that throws, as in a sandboxed host iframe. */
+  function blockStorage(): void {
+    const denied = (): never => {
+      throw new Error("storage blocked");
+    };
+    vi.stubGlobal("localStorage", {
+      getItem: denied,
+      setItem: denied,
+      removeItem: denied,
+      clear: denied,
+    });
+  }
+
+  it("a provider mounted after the host sent zh starts in zh, without a manual toggle", async () => {
+    const env = setupBrowserEnv({ navigatorLanguage: "en-US" });
+    blockStorage();
+
+    await env.mount(
+      <I18nProvider>
+        <I18nProbe />
+      </I18nProvider>,
+    );
+    await React.act(async () => {
+      env.windowTarget.dispatchEvent(
+        new MessageEvent("message", {
+          data: { name: "locale.changed", payload: { locale: "zh" } },
+        }),
+      );
+    });
+    expect(env.container.textContent).toBe("zh:系统设置");
+    await env.unmount();
+
+    await env.mount(
+      <I18nProvider>
+        <I18nProbe />
+      </I18nProvider>,
+    );
+    expect(env.container.textContent).toBe("zh:系统设置");
+
+    await env.unmount();
+  });
+
+  it("a nested provider mounted after the host sent zh shares the outer store", async () => {
+    const env = setupBrowserEnv({ navigatorLanguage: "en-US" });
+    blockStorage();
+    let showInner: (value: boolean) => void = () => undefined;
+
+    function Shell() {
+      const [inner, setInner] = React.useState(false);
+      showInner = setInner;
+      return (
+        <I18nProvider>
+          {inner ? (
+            <I18nProvider>
+              <I18nProbe />
+            </I18nProvider>
+          ) : (
+            <I18nProbe />
+          )}
+        </I18nProvider>
+      );
+    }
+
+    await env.mount(<Shell />);
+    await React.act(async () => {
+      env.windowTarget.dispatchEvent(
+        new MessageEvent("message", {
+          data: { name: "locale.changed", payload: { locale: "zh" } },
+        }),
+      );
+    });
+    expect(env.container.textContent).toBe("zh:系统设置");
+
+    await React.act(async () => {
+      showInner(true);
+    });
+    expect(env.container.textContent).toBe("zh:系统设置");
+
+    await env.unmount();
   });
 });

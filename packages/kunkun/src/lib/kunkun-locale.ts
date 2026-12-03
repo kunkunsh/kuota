@@ -22,6 +22,19 @@ interface FrameModule {
 const LOCALE_EVENT_NAME = "locale.changed";
 const CUSTOM_LOCALE_EVENT_NAME = "kunkun:locale.changed";
 
+/** Last locale the Kunkun host delivered to this page (any path). Providers mounted later start from it. */
+let lastHostLocale: Language | null = null;
+
+/** The last locale the Kunkun host delivered to this page, or null when none arrived yet. */
+export function getLastHostLocale(): Language | null {
+  return lastHostLocale;
+}
+
+/** Forget the remembered host locale. Tests use it to start each case from a clean page. */
+export function resetLastHostLocale(): void {
+  lastHostLocale = null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -182,6 +195,11 @@ export function subscribeKunkunLocaleChanges(onLocale: (lang: Language) => void)
   let disposed = false;
   const cleanups: Array<() => void> = [];
 
+  const notify = (next: Language) => {
+    lastHostLocale = next;
+    onLocale(next);
+  };
+
   const emitPayload = (payload: unknown) => {
     if (disposed) return;
     const next =
@@ -189,7 +207,7 @@ export function subscribeKunkunLocaleChanges(onLocale: (lang: Language) => void)
         ? (normalizeLanguage(payload) ?? extractLocaleFromEventPayload(payload))
         : extractLocaleFromEventPayload(payload);
     if (next) {
-      onLocale(next);
+      notify(next);
     }
   };
 
@@ -197,7 +215,7 @@ export function subscribeKunkunLocaleChanges(onLocale: (lang: Language) => void)
     const onMessage = (event: MessageEvent) => {
       if (disposed) return;
       const next = extractLocaleFromEventPayload(event.data);
-      if (next) onLocale(next);
+      if (next) notify(next);
     };
     window.addEventListener("message", onMessage);
     cleanups.push(() => {
