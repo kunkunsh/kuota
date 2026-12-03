@@ -28,7 +28,7 @@ import { KuotaLogo } from "../ui/kuota-logo.js";
 import { AggregateBar } from "../aggregate-bar.js";
 import { PacedProgress } from "../paced-progress.js";
 import { ThemeToggleButton, useTheme } from "../../lib/theme.js";
-import { useI18n, LanguageToggleButton } from "../../lib/i18n.js";
+import { useI18n, LanguageToggleButton, localizeWindowLabel } from "../../lib/i18n.js";
 import { consumeCodexResetCredit, formatCodexResetOutcome } from "../../lib/codex-reset.js";
 import {
   checkForUpdates,
@@ -593,7 +593,7 @@ export function MenuBarPopoverView({
                     ) : (
                       <Copy className="h-3 w-3" />
                     )}
-                    <span className="text-[11px]">{copiedFallback ? "Copied" : "CLI"}</span>
+                    <span className="text-[11px]">{copiedFallback ? t("ui.copied_8e3df4", "Copied") : t("ui.cli_700b40", "CLI")}</span>
                   </button>
                 </div>
               </div>
@@ -623,7 +623,7 @@ export function MenuBarPopoverView({
                     >
                       <div className="flex items-center justify-between tabular-nums">
                         <span className="text-xs font-semibold text-[var(--app-text)]">
-                          {formatWindowLabel(win.windowId, win.scopeLabel)}
+                          {localizeWindowLabel(formatWindowLabel(win.windowId, win.scopeLabel), t)}
                         </span>
                         <span className="text-xs font-bold text-[var(--app-text)]">
                           {formatFractionPercent(rem / 100)}% {t("pacing.left")}

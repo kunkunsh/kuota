@@ -15,7 +15,7 @@ import {
   type QuotaSnapshot,
 } from "@kuota/core";
 import { Search, RefreshCw, Bell, ExternalLink, Calendar } from "lucide-react";
-import { useI18n } from "../../lib/i18n.js";
+import { useI18n, localizeWindowLabel } from "../../lib/i18n.js";
 
 export interface IslandViewProps {
   snapshots: readonly QuotaSnapshot[];
@@ -379,7 +379,7 @@ export function IslandView({
                 const resetLabel = reset
                   ? formatRemainingDuration(reset.getTime() - now.getTime())
                   : "—";
-                const windowLabel = formatWindowLabel(main.windowId, main.scopeLabel);
+                const windowLabel = localizeWindowLabel(formatWindowLabel(main.windowId, main.scopeLabel), t);
                 const planBadge = s.planType || s.accountLabel;
 
                 return (

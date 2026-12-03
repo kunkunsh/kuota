@@ -152,7 +152,7 @@ export function AgentUsageTrend({
           </div>
         )}
         <figcaption className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
-          <span>{period === "today" ? "Hourly tokens, local time" : "Daily tokens, local time"}</span>
+          <span>{period === "today" ? t("ui.hourly_tokens_local_time_c505c4", "Hourly tokens, local time") : t("ui.daily_tokens_local_time_b65ed2", "Daily tokens, local time")}</span>
           <span>{t("ui.total_d8e717", "Total:")} {total.toLocaleString()} {t("ui.tokens", "tokens")}</span>
         </figcaption>
       </figure>

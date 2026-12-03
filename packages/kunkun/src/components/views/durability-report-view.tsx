@@ -357,7 +357,7 @@ function Dashboard({
                       aria-expanded={showStorage}
                       onClick={() => setShowStorage((value) => !value)}
                     >
-                      {showStorage ? "Hide storage inventory" : "Full storage inventory"}
+                      {showStorage ? t("ui.hide_storage_inventory_3020e8", "Hide storage inventory") : t("ui.full_storage_inventory_d712d4", "Full storage inventory")}
                     </button>
                   </div>
                 ) : id === "radar" ? (

@@ -404,7 +404,7 @@ export function AlertsView({
                 <span>{t("ui.notification_delivery", "Notification Delivery")}</span>
               </span>
               <Badge variant={enableNotifications ? "success" : "secondary"}>
-                {enableNotifications ? "Enabled" : "Paused"}
+                {enableNotifications ? t("ui.enabled_df174a", "Enabled") : t("ui.paused_c7dfb6", "Paused")}
               </Badge>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
@@ -426,7 +426,7 @@ export function AlertsView({
                     : "bg-slate-100 dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400"
                 }`}
               >
-                {enableNotifications ? "Disable" : "Enable"}
+                {enableNotifications ? t("ui.disable_9a7d4e", "Disable") : t("ui.enable_20063a", "Enable")}
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -484,7 +484,7 @@ export function AlertsView({
                   >
                     <span className="font-medium text-slate-900 dark:text-zinc-100">
                       {getProviderMeta(ev.provider).shortName} ({ev.windowId}):{" "}
-                      {ev.type === "low_quota" ? "Low quota transition" : "Quota reset"}
+                      {ev.type === "low_quota" ? t("ui.low_quota_transition_90c44f", "Low quota transition") : t("ui.quota_reset_9bf2d3", "Quota reset")}
                     </span>
                     <span className="font-mono text-[11px]">
                       {ev.remainingPercent.toFixed(0)}{t("ui.left", "% left")}
@@ -698,7 +698,7 @@ export function AlertsView({
                           onClick={() => void handleToggleRule(rule.id)}
                           className="px-2 py-1 rounded text-[11px] border border-slate-200 dark:border-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-900 text-slate-700 dark:text-zinc-300 cursor-pointer"
                         >
-                          {rule.enabled ? "Pause" : "Enable"}
+                          {rule.enabled ? t("ui.pause_781961", "Pause") : t("ui.enable_20063a", "Enable")}
                         </button>
                         <button
                           type="button"

@@ -588,7 +588,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                     <code className="text-[10px] text-emerald-600 dark:text-emerald-400">
                       #36D7A2
                     </code>
-                    ), {resolvedTheme === "dark" ? "ivory" : "graphite"} {t("ui.glyph", "glyph (")}
+                    ), {resolvedTheme === "dark" ? t("ui.ivory_62691d", "ivory") : t("ui.graphite_d978df", "graphite")} {t("ui.glyph", "glyph (")}
                     <code className="text-[10px] text-slate-700 dark:text-zinc-300">
                       {resolvedTheme === "dark" ? "#F6F8F5" : "#1C2026"}
                     </code>
@@ -979,8 +979,8 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                     <div className="flex items-center justify-between text-[11px] pt-0.5">
                       <span className="text-[10px] text-slate-500 dark:text-zinc-500 capitalize">
                         {p.billingModel === "subscription"
-                          ? "Quota Subscription"
-                          : "Prepaid Wallet"}
+                          ? t("ui.quota_subscription_30ef9f", "Quota Subscription")
+                          : t("ui.prepaid_wallet_ea75e3", "Prepaid Wallet")}
                       </span>
 
                       <div className="flex items-center space-x-2">

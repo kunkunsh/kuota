@@ -122,6 +122,47 @@ export function useKuotaRouterContext(): KuotaRouterContext {
   );
 }
 
+/** Sidebar navigation. Labels resolve through labelKey at render (see i18n.tsx). */
+export const KUOTA_NAV_ITEMS = [
+  { to: "/overview", labelKey: "nav.overview", fallback: "Overview", icon: LayoutDashboard },
+  { to: "/history", labelKey: "nav.history", fallback: "History & Forecast", icon: LineChart },
+  { to: "/detail", labelKey: "nav.detail", fallback: "Provider Detail", icon: Layers },
+  { to: "/connections", labelKey: "nav.connections", fallback: "Connections", icon: Cable },
+  { to: "/durability", labelKey: "nav.durability", fallback: "Durability & ROI", icon: Activity },
+  { to: "/usage", labelKey: "nav.usage", fallback: "Usage & Value", icon: CircleDollarSign },
+  { to: "/projects", labelKey: "nav.projects", fallback: "Projects", icon: FolderGit2 },
+  { to: "/benchmarks", labelKey: "nav.benchmarks", fallback: "Benchmarks", icon: Activity },
+  { to: "/data", labelKey: "nav.data", fallback: "Data & Sync", icon: Database },
+  { to: "/alerts", labelKey: "nav.alerts", fallback: "Alerts", icon: Bell },
+  { to: "/settings", labelKey: "nav.settings", fallback: "Settings", icon: Settings2 },
+  { to: "/island", labelKey: "nav.island", fallback: "Island Preview", icon: AppWindow },
+];
+
+/** Live refresh status in the header: "healthy" when idle, "updating" while refreshing. */
+export function DashboardStatusBadge({ isRefreshing }: { isRefreshing: boolean }) {
+  const { t } = useI18n();
+  return (
+    <span
+      className="flex items-center space-x-1.5 text-[11px] text-[var(--app-text-tertiary)]"
+      data-no-drag
+      title={
+        isRefreshing
+          ? t("ui.refreshing_live_quota_telemetry", "Refreshing live quota telemetry in background")
+          : t("ui.all_adapters_healthy", "All adapters healthy")
+      }
+    >
+      <span
+        className={`w-1.5 h-1.5 rounded-full ${
+          isRefreshing ? "bg-[var(--warn)] animate-ping" : "bg-[var(--ok)]"
+        }`}
+      />
+      <span className="font-mono text-[10px] text-[var(--app-text-tertiary)]">
+        {isRefreshing ? t("ui.status_updating", "updating") : t("ui.status_healthy", "healthy")}
+      </span>
+    </span>
+  );
+}
+
 // 2. Dashboard Layout Component
 function DashboardLayout() {
   const ctx = useKuotaRouterContext();
@@ -142,20 +183,7 @@ function DashboardLayout() {
     } catch {}
   }, []);
 
-  const navItems = [
-    { to: "/overview", labelKey: "nav.overview", fallback: "Overview", icon: LayoutDashboard },
-    { to: "/history", labelKey: "nav.history", fallback: "History & Forecast", icon: LineChart },
-    { to: "/detail", labelKey: "nav.detail", fallback: "Provider Detail", icon: Layers },
-    { to: "/connections", labelKey: "nav.connections", fallback: "Connections", icon: Cable },
-    { to: "/durability", labelKey: "nav.durability", fallback: "Durability & ROI", icon: Activity },
-    { to: "/usage", labelKey: "nav.usage", fallback: "Usage & Value", icon: CircleDollarSign },
-    { to: "/projects", labelKey: "nav.projects", fallback: "Projects", icon: FolderGit2 },
-    { to: "/benchmarks", labelKey: "nav.benchmarks", fallback: "Benchmarks", icon: Activity },
-    { to: "/data", labelKey: "nav.data", fallback: "Data & Sync", icon: Database },
-    { to: "/alerts", labelKey: "nav.alerts", fallback: "Alerts", icon: Bell },
-    { to: "/settings", labelKey: "nav.settings", fallback: "Settings", icon: Settings2 },
-    { to: "/island", labelKey: "nav.island", fallback: "Island Preview", icon: AppWindow },
-  ];
+  const navItems = KUOTA_NAV_ITEMS;
 
   const currentTitle = React.useMemo(() => {
     const matched = navItems.find((n) => n.to === currentPath);
@@ -277,24 +305,7 @@ function DashboardLayout() {
                 </span>
               </button>
             )}
-            <span
-              className="flex items-center space-x-1.5 text-[11px] text-[var(--app-text-tertiary)]"
-              data-no-drag
-              title={
-                ctx.isRefreshing
-                  ? "Refreshing live quota telemetry in background"
-                  : "All adapters healthy"
-              }
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  ctx.isRefreshing ? "bg-[var(--warn)] animate-ping" : "bg-[var(--ok)]"
-                }`}
-              />
-              <span className="font-mono text-[10px] text-[var(--app-text-tertiary)]">
-                {ctx.isRefreshing ? "updating" : "healthy"}
-              </span>
-            </span>
+            <DashboardStatusBadge isRefreshing={ctx.isRefreshing} />
           </div>
         </header>
 

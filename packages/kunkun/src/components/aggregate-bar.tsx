@@ -12,7 +12,7 @@ import {
   type WeightMode,
 } from "@kuota/core";
 import { useTheme } from "../lib/theme.js";
-import { useI18n } from "../lib/i18n.js";
+import { useI18n, localizeWindowLabel } from "../lib/i18n.js";
 import { cn } from "../lib/utils.js";
 import { PacedProgress } from "./paced-progress.js";
 
@@ -539,7 +539,7 @@ export function AggregateBar({
                                 style={{ backgroundColor: color }}
                               />
                               <span className="font-medium text-[var(--app-text)]">
-                                {label} · {formatWindowLabel(m.windowId)}
+                                {label} · {localizeWindowLabel(formatWindowLabel(m.windowId), t)}
                               </span>
                             </td>
                             <td className="py-1.5 px-2 text-right text-[var(--app-text-muted)]">

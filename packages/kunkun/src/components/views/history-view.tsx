@@ -754,7 +754,7 @@ export function HistoryView({
                 ) : (
                   <>
                     <div className="text-base font-bold text-slate-700 dark:text-zinc-300 mt-0.5">
-                      {latestEvent?.resetAt ? "Calculating pace..." : "No reset schedule"}
+                      {latestEvent?.resetAt ? t("ui.calculating_pace_e8400a", "Calculating pace...") : t("ui.no_reset_schedule_38cea6", "No reset schedule")}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                       {t("ui.window_has_no_fixed_deadline", "Window has no fixed deadline")}

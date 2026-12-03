@@ -229,6 +229,34 @@ export const translations: Record<Language, Record<string, string>> = {
   },
 };
 
+/**
+ * English period fragments that @kuota/core formatWindowLabel returns, mapped to i18n keys
+ * (`ui.window_*`). The period is the first segment before " · "; model or scope names stay as-is.
+ */
+const WINDOW_LABEL_KEYS: ReadonlyMap<string, readonly [string, string]> = new Map([
+  ["Week", ["ui.window_week", "Week"]],
+  ["5h", ["ui.window_5h", "5h"]],
+  ["5h Session", ["ui.window_5h_session", "5h Session"]],
+  ["Month", ["ui.window_month", "Month"]],
+  ["Day", ["ui.window_day", "Day"]],
+  ["Monthly Limit", ["ui.window_monthly_limit", "Monthly Limit"]],
+  ["Monthly Token Plan", ["ui.window_monthly_token_plan", "Monthly Token Plan"]],
+  ["Weekly Quota", ["ui.window_weekly_quota", "Weekly Quota"]],
+  ["Daily Quota", ["ui.window_daily_quota", "Daily Quota"]],
+  ["7-Day Usage Activity", ["ui.window_usage_7d", "7-Day Usage Activity"]],
+]);
+
+/** Localizes a window label produced by formatWindowLabel (for example "Week · Opus" in zh). */
+export function localizeWindowLabel(
+  label: string,
+  t: (key: string, fallback?: string) => string,
+): string {
+  const [head, ...rest] = label.split(" · ");
+  const entry = head === undefined ? undefined : WINDOW_LABEL_KEYS.get(head);
+  if (!entry) return label;
+  return [t(entry[0], entry[1]), ...rest].join(" · ");
+}
+
 const I18nContext = React.createContext<I18nContextValue | null>(null);
 
 /**

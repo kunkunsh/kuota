@@ -622,7 +622,7 @@ export function ConnectionsView({
                   disabled={customSaving}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                 >
-                  {customSaving ? "Saving..." : "Save Provider"}
+                  {customSaving ? t("ui.saving_ae7e88", "Saving...") : t("ui.save_provider_8cdb9b", "Save Provider")}
                 </Button>
               </div>
             </form>
@@ -966,7 +966,7 @@ export function ConnectionsView({
                         {c.endpoint}
                       </TableCell>
                       <TableCell className="text-xs font-mono text-slate-500 dark:text-zinc-400">
-                        {hasKey ? "Key Saved" : "No Key"}
+                        {hasKey ? t("ui.key_saved_a7e158", "Key Saved") : t("ui.no_key_d5b4cf", "No Key")}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="inline-flex items-center justify-end gap-2">
@@ -986,7 +986,7 @@ export function ConnectionsView({
                             </span>
                           ) : (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800">
-                              {hasKey ? "Configured" : "Pending probe"}
+                              {hasKey ? t("ui.configured_668c5f", "Configured") : t("ui.pending_probe_d12221", "Pending probe")}
                             </span>
                           )}
                           <button

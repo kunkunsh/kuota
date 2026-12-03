@@ -284,7 +284,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
                 </CardTitle>
               </div>
               <Badge variant={syncEnabled ? "success" : "outline"}>
-                {syncEnabled ? "Enabled" : "Disabled"}
+                {syncEnabled ? t("ui.enabled_df174a", "Enabled") : t("ui.disabled_f4f447", "Disabled")}
               </Badge>
             </div>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
@@ -318,7 +318,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
                     disabled={syncSaving}
                     className="text-xs cursor-pointer"
                   >
-                    {syncEnabled ? "Update Directory" : "Enable Ledger Sync"}
+                    {syncEnabled ? t("ui.update_directory_645bf9", "Update Directory") : t("ui.enable_ledger_sync_e143ae", "Enable Ledger Sync")}
                   </Button>
                   {syncEnabled && (
                     <Button
@@ -355,8 +355,8 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
             {latestPayload && (
               <Badge variant="outline" className="text-[11px] font-mono">
                 {latestPayload.kind === "event"
-                  ? "Latest History Event"
-                  : "Latest Redacted Snapshot"}
+                  ? t("ui.latest_history_event_a49385", "Latest History Event")
+                  : t("ui.latest_redacted_snapshot_e2e0fb", "Latest Redacted Snapshot")}
               </Badge>
             )}
           </div>

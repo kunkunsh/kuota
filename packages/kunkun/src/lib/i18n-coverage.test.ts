@@ -50,6 +50,7 @@ const ALLOWED_WORDS = new Set([
   "Raycast",
   "ROI",
   "KUOTA",
+  "CLI",
 ]);
 
 /** Dictionary keys whose Chinese value legitimately stays English. */
@@ -104,6 +105,19 @@ function englishWords(text: string): string[] {
     .filter((token) => token.length >= 3 && !ALLOWED_WORDS.has(token));
 }
 
+/** A string literal with English prose and no Chinese text. */
+function isEnglishOnlyLiteral(node: ts.Expression, childText: boolean): boolean {
+  if (!ts.isStringLiteral(node) && !ts.isNoSubstitutionTemplateLiteral(node)) return false;
+  const value = node.text;
+  if (CJK.test(value) || englishWords(value).length === 0) return false;
+  // Lowercase single words are status words when they render as visible text (a JSX child),
+  // and variant or data values when they are attribute values (variant="success").
+  const looksLikeProse =
+    (/^[A-Z]/.test(value.trim()) || /\s/.test(value.trim()) || childText) &&
+    !/[[\]:/]|-\d/.test(value);
+  return looksLikeProse;
+}
+
 function collectViolations(file: string): string[] {
   const text = readFileSync(file, "utf8");
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -136,6 +150,24 @@ function collectViolations(file: string): string[] {
       if ((ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) && englishWords(init.text).length > 0) {
         violations.push(`${where(node)} ${node.name.getText(source)}: "${init.text}"`);
       }
+    }
+    // A label key must have a Chinese value (nav items resolve labelKey at render).
+    if (ts.isPropertyAssignment(node) && node.name.getText(source) === "labelKey") {
+      const init = node.initializer;
+      if (ts.isStringLiteral(init) && translations.zh[init.text] === undefined) {
+        violations.push(`${where(node)} labelKey "${init.text}" has no zh value`);
+      }
+    }
+    // A choice between two English-only literals shows English on the Chinese screen.
+    const choice =
+      ts.isJsxExpression(node) && node.expression && ts.isConditionalExpression(node.expression)
+        ? node.expression
+        : ts.isPropertyAssignment(node) && LABEL_PROPERTIES.has(node.name.getText(source)) && ts.isConditionalExpression(node.initializer)
+          ? node.initializer
+          : null;
+    const childText = ts.isJsxExpression(node) && node.parent !== undefined && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent));
+    if (choice && isEnglishOnlyLiteral(choice.whenTrue, childText) && isEnglishOnlyLiteral(choice.whenFalse, childText)) {
+      violations.push(`${where(node)} English-only choice "${choice.whenTrue.getText(source)} : ${choice.whenFalse.getText(source)}"`);
     }
     // Mixed-language literals such as "Overview · 概览" show English in the Chinese screen.
     if (

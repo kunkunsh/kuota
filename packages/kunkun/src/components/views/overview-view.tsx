@@ -50,7 +50,7 @@ import {
   X,
 } from "lucide-react";
 import { useTheme } from "../../lib/theme.js";
-import { useI18n } from "../../lib/i18n.js";
+import { useI18n, localizeWindowLabel } from "../../lib/i18n.js";
 import { consumeCodexResetCredit, formatCodexResetOutcome } from "../../lib/codex-reset.js";
 import {
   computeCacheHitPercent,
@@ -944,7 +944,7 @@ export function OverviewView({
                             : "text-[13px] font-semibold text-[var(--app-text)]",
                         )}
                       >
-                        {formatWindowLabel(w.windowId, w.scopeLabel)}
+                        {localizeWindowLabel(formatWindowLabel(w.windowId, w.scopeLabel), t)}
                       </span>
                       <span className="text-xs text-[var(--app-text-tertiary)]">
                         {p?.status === "idle"
@@ -1621,7 +1621,7 @@ export function OverviewView({
                           <span>{meta.shortName}</span>
                         </td>
                         <td className="py-2 font-mono text-[11px] text-[var(--app-text-muted)]">
-                          {formatWindowLabel(reset.windowId, reset.scopeLabel)}
+                          {localizeWindowLabel(formatWindowLabel(reset.windowId, reset.scopeLabel), t)}
                         </td>
                         <td className="py-2">
                           <span
