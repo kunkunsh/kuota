@@ -10,6 +10,7 @@ import {
   type AgentUsagePeriod,
   type AgentUsageSnapshotV1,
 } from "@kuota/core";
+import { useI18n } from "../../lib/i18n.js";
 
 const PROVIDER_LABELS: Record<AgentProviderId, string> = {
   codex: "Codex",
@@ -53,6 +54,7 @@ export function AgentUsageTrend({
   snapshot: AgentUsageSnapshotV1 | null;
   period: AgentUsagePeriod;
 }) {
+  const { t } = useI18n();
   const [selectedProviders, setSelectedProviders] = React.useState<readonly AgentProviderId[]>(AGENT_PROVIDER_IDS);
   const buckets = snapshot === null ? [] : selectAgentUsageBuckets(snapshot, period);
   const total = buckets.reduce(
@@ -75,7 +77,7 @@ export function AgentUsageTrend({
 
   return (
     <div className="flex flex-col gap-3">
-      <div role="group" aria-label="Filter agent usage providers" className="flex flex-wrap gap-2">
+      <div role="group" aria-label={t("ui.filter_agent_usage_providers", "Filter agent usage providers")} className="flex flex-wrap gap-2">
         {AGENT_PROVIDER_IDS.map((provider) => {
           const selected = selectedProviders.includes(provider);
           return (
@@ -146,12 +148,12 @@ export function AgentUsageTrend({
             aria-label={`${period} local agent token usage trend, no usage recorded`}
             className="flex h-36 items-center justify-center rounded-lg border border-dashed border-slate-300 text-xs text-slate-500 dark:border-zinc-700 dark:text-zinc-400"
           >
-            No usage recorded for this period
+            {t("ui.no_usage_recorded_for_this_period", "No usage recorded for this period")}
           </div>
         )}
         <figcaption className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
           <span>{period === "today" ? "Hourly tokens, local time" : "Daily tokens, local time"}</span>
-          <span>Total: {total.toLocaleString()} tokens</span>
+          <span>{t("ui.total_d8e717", "Total:")} {total.toLocaleString()} {t("ui.tokens", "tokens")}</span>
         </figcaption>
       </figure>
       {hasRecords && (
@@ -172,13 +174,13 @@ export function AgentUsageTrend({
             );
             return (
               <li key={bucket.startAt}>
-                {timeLabel}: {providerDetails.join(", ")}. Total: {bucketTotal.toLocaleString()} tokens.
+                {timeLabel}: {providerDetails.join(", ")}{t("ui.total", ". Total:")} {bucketTotal.toLocaleString()} {t("ui.tokens_82ee9d", "tokens.")}
               </li>
             );
           })}
         </ol>
       )}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500 dark:text-zinc-400" aria-label="Provider color legend">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500 dark:text-zinc-400" aria-label={t("ui.provider_color_legend", "Provider color legend")}>
         {selectedProviders.map((provider) => (
           <span key={provider} className="inline-flex items-center gap-1">
             <span

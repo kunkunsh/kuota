@@ -18,6 +18,7 @@ import {
   Trash2,
   FolderOpen,
 } from "lucide-react";
+import { useI18n } from "../../lib/i18n.js";
 
 interface ConfiguredAccountItem {
   id: string;
@@ -100,6 +101,7 @@ export function ConnectionsView({
   onRefresh,
   onNavigate,
 }: ConnectionsViewProps) {
+  const { t } = useI18n();
   const [customModalOpen, setCustomModalOpen] = React.useState(false);
   const [customName, setCustomName] = React.useState("");
   const [customEndpoint, setCustomEndpoint] = React.useState("");
@@ -436,14 +438,13 @@ export function ConnectionsView({
       <div className="flex items-center justify-between">
         <div className="flex flex-col space-y-1">
           <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100 flex items-center space-x-2">
-            <span>Provider Connections &amp; Telemetry</span>
+            <span>{t("ui.provider_connections_telemetry", "Provider Connections & Telemetry")}</span>
             <span className="text-xs px-2 py-0.5 rounded-full font-mono font-normal bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-zinc-300">
-              Live Probing
+              {t("ui.live_probing", "Live Probing")}
             </span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
-            Zero-Keychain local telemetry: `.credentials.json`, Claude Desktop history, `CODEX_HOME`
-            app-server / session logs, and `agy` CLI (with multi-account Pool isolation).
+            {t("ui.zero_keychain_local_telemetry_credential", "Zero-Keychain local telemetry: `.credentials.json`, Claude Desktop history, `CODEX_HOME` app-server / session logs, and `agy` CLI (with multi-account Pool isolation).")}
           </p>
         </div>
         <div className="flex items-center space-x-2">
@@ -454,7 +455,7 @@ export function ConnectionsView({
             onClick={() => setAccModalOpen(true)}
           >
             <Users className="w-3.5 h-3.5 mr-1" />
-            Manage Accounts
+            {t("ui.manage_accounts", "Manage Accounts")}
           </Button>
           <Button
             variant="outline"
@@ -463,7 +464,7 @@ export function ConnectionsView({
             onClick={() => setCustomModalOpen(true)}
           >
             <Plus className="w-3.5 h-3.5 mr-1" />
-            Add Custom Provider
+            {t("ui.add_custom_provider", "Add Custom Provider")}
           </Button>
           <Button
             variant="outline"
@@ -472,7 +473,7 @@ export function ConnectionsView({
             onClick={onRefresh}
           >
             <RefreshCw className="w-3.5 h-3.5 mr-1" />
-            Probe All Adapters
+            {t("ui.probe_all_adapters", "Probe All Adapters")}
           </Button>
         </div>
       </div>
@@ -483,7 +484,7 @@ export function ConnectionsView({
           <CardContent className="p-4 flex items-center justify-between">
             <div className="space-y-0.5">
               <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                Active &amp; Connected
+                {t("ui.active_connected", "Active & Connected")}
               </div>
               <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
                 {activeCount}
@@ -499,7 +500,7 @@ export function ConnectionsView({
           <CardContent className="p-4 flex items-center justify-between">
             <div className="space-y-0.5">
               <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                Awaiting Credentials
+                {t("ui.awaiting_credentials", "Awaiting Credentials")}
               </div>
               <div className="text-2xl font-bold font-mono text-slate-800 dark:text-zinc-300">
                 {unconfiguredCount}
@@ -515,7 +516,7 @@ export function ConnectionsView({
           <CardContent className="p-4 flex items-center justify-between">
             <div className="space-y-0.5">
               <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                Supported Adapters
+                {t("ui.supported_adapters", "Supported Adapters")}
               </div>
               <div className="text-2xl font-bold font-mono text-blue-600 dark:text-blue-400">
                 {PROVIDER_CATALOG.length + customList.length}
@@ -533,7 +534,7 @@ export function ConnectionsView({
         <Card className="border-emerald-500/40 shadow-xl animate-in fade-in-50 duration-200">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold flex items-center justify-between">
-              <span>Add Custom Model / Relay Provider</span>
+              <span>{t("ui.add_custom_model_relay_provider", "Add Custom Model / Relay Provider")}</span>
               <button
                 type="button"
                 className="text-slate-400 hover:text-slate-700 dark:text-zinc-400 dark:hover:text-zinc-200 text-xs cursor-pointer"
@@ -543,7 +544,7 @@ export function ConnectionsView({
               </button>
             </CardTitle>
             <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-              Connect any OpenAI-compatible API relay, vLLM, Ollama, or custom self-hosted endpoint.
+              {t("ui.connect_any_openai_compatible_api_relay_", "Connect any OpenAI-compatible API relay, vLLM, Ollama, or custom self-hosted endpoint.")}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -551,12 +552,12 @@ export function ConnectionsView({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
-                    Provider Name / ID
+                    {t("ui.provider_name_id", "Provider Name / ID")}
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. My relay, Local vLLM"
+                    placeholder={t("ui.e_g_my_relay_local_vllm", "e.g. My relay, Local vLLM")}
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
                     className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-zinc-900 border border-slate-300 dark:border-zinc-800 rounded-md text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-slate-400 dark:focus:border-zinc-700"
@@ -564,16 +565,16 @@ export function ConnectionsView({
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
-                    Billing Model
+                    {t("ui.billing_model", "Billing Model")}
                   </label>
                   <select
                     value={customModel}
                     onChange={(e) => setCustomModel(e.target.value as CustomProviderBillingModel)}
                     className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-zinc-900 border border-slate-300 dark:border-zinc-800 rounded-md text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-slate-400 dark:focus:border-zinc-700"
                   >
-                    <option value="balance">Prepaid Balance / Credit ($ / ¥)</option>
-                    <option value="subscription">Subscription Quota (% pace)</option>
-                    <option value="usage">Usage / Pay-as-you-go</option>
+                    <option value="balance">{t("ui.prepaid_balance_credit", "Prepaid Balance / Credit ($ / ¥)")}</option>
+                    <option value="subscription">{t("ui.subscription_quota_pace", "Subscription Quota (% pace)")}</option>
+                    <option value="usage">{t("ui.usage_pay_as_you_go", "Usage / Pay-as-you-go")}</option>
                   </select>
                 </div>
               </div>
@@ -581,7 +582,7 @@ export function ConnectionsView({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
-                    Endpoint URL
+                    {t("ui.endpoint_url", "Endpoint URL")}
                   </label>
                   <input
                     type="url"
@@ -594,7 +595,7 @@ export function ConnectionsView({
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">
-                    API Key / Token (Masked)
+                    {t("ui.api_key_token_masked", "API Key / Token (Masked)")}
                   </label>
                   <input
                     type="password"
@@ -613,7 +614,7 @@ export function ConnectionsView({
                   size="sm"
                   onClick={() => setCustomModalOpen(false)}
                 >
-                  Cancel
+                  {t("ui.cancel", "Cancel")}
                 </Button>
                 <Button
                   type="submit"
@@ -635,11 +636,10 @@ export function ConnectionsView({
           <div>
             <CardTitle className="text-sm font-semibold flex items-center space-x-2">
               <Users className="w-4 h-4 text-emerald-500" />
-              <span>Multi-Account Pools ({accounts.length} extra configured)</span>
+              <span>{t("ui.multi_account_pools", "Multi-Account Pools (")}{accounts.length} {t("ui.extra_configured", "extra configured)")}</span>
             </CardTitle>
             <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-              Isolate multiple Codex (`CODEX_HOME`) &amp; Claude (`CLAUDE_CONFIG_DIR`) profiles or
-              save Antigravity account snapshots. Never accesses macOS Keychain automatically.
+              {t("ui.isolate_multiple_codex_codex_home_claude", "Isolate multiple Codex (`CODEX_HOME`) & Claude (`CLAUDE_CONFIG_DIR`) profiles or save Antigravity account snapshots. Never accesses macOS Keychain automatically.")}
             </CardDescription>
           </div>
           {accMessage && <span className="text-xs text-emerald-500 font-medium">{accMessage}</span>}
@@ -657,12 +657,12 @@ export function ConnectionsView({
               >
                 <option value="claude">Claude (CLAUDE_CONFIG_DIR)</option>
                 <option value="codex">Codex (CODEX_HOME)</option>
-                <option value="antigravity">Antigravity (Save Current Snapshot)</option>
+                <option value="antigravity">{t("ui.antigravity_save_current_snapshot", "Antigravity (Save Current Snapshot)")}</option>
               </select>
               <input
                 type="text"
                 required
-                placeholder="Account label (e.g. Work, Personal)"
+                placeholder={t("ui.account_label_e_g_work_personal", "Account label (e.g. Work, Personal)")}
                 value={accLabel}
                 onChange={(e) => setAccLabel(e.target.value)}
                 className="px-2.5 py-1.5 rounded-md border border-[var(--app-border-strong)] bg-[var(--app-surface)] text-[var(--app-text)]"
@@ -670,7 +670,7 @@ export function ConnectionsView({
               <input
                 type="number"
                 min="1"
-                placeholder="Monthly price USD (e.g. 200)"
+                placeholder={t("ui.monthly_price_usd_e_g_200", "Monthly price USD (e.g. 200)")}
                 value={accPrice}
                 onChange={(e) => setAccPrice(e.target.value)}
                 className="px-2.5 py-1.5 rounded-md border border-[var(--app-border-strong)] bg-[var(--app-surface)] text-[var(--app-text)]"
@@ -694,7 +694,7 @@ export function ConnectionsView({
                   size="sm"
                   onClick={() => setAccModalOpen(false)}
                 >
-                  Cancel
+                  {t("ui.cancel", "Cancel")}
                 </Button>
               </div>
             </form>
@@ -703,15 +703,14 @@ export function ConnectionsView({
           {accounts.length === 0 ? (
             <div className="flex items-center justify-between rounded-lg border border-[var(--app-border)] bg-[var(--app-raised)] px-3 py-2.5 text-[11px] text-[var(--app-text-muted)]">
               <span>
-                Using host default profiles (~/.codex, ~/.claude, active agy). Add isolated profiles
-                to track and pool multiple accounts together.
+                {t("ui.using_host_default_profiles_codex_claude", "Using host default profiles (~/.codex, ~/.claude, active agy). Add isolated profiles to track and pool multiple accounts together.")}
               </span>
               <button
                 type="button"
                 onClick={() => setAccModalOpen(true)}
                 className="ml-3 shrink-0 rounded-md border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--app-text)] cursor-pointer"
               >
-                + Add Account
+                {t("ui.add_account", "+ Add Account")}
               </button>
             </div>
           ) : (
@@ -737,7 +736,7 @@ export function ConnectionsView({
                           )}
                           {acc.provider === "antigravity" && activeAgyId === acc.id && (
                             <span className="rounded px-1.5 py-0.5 text-[10px] bg-emerald-500/15 text-emerald-400">
-                              Active
+                              {t("ui.active", "Active")}
                             </span>
                           )}
                         </div>
@@ -761,7 +760,7 @@ export function ConnectionsView({
                       type="button"
                       onClick={() => handleRemoveAccount(acc.provider, acc.id)}
                       className="p-1.5 rounded-md text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                      title="Remove account"
+                      title={t("ui.remove_account", "Remove account")}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -778,14 +777,13 @@ export function ConnectionsView({
         <CardHeader className="pb-3 flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-sm font-semibold flex items-center space-x-2">
-              <span>Supported AI Providers ({PROVIDER_CATALOG.length + customList.length})</span>
+              <span>{t("ui.supported_ai_providers", "Supported AI Providers (")}{PROVIDER_CATALOG.length + customList.length})</span>
               <span className="text-[10px] font-normal px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                {activeCount} Active
+                {activeCount} {t("ui.active", "Active")}
               </span>
             </CardTitle>
             <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-              Zero auto-login policy: Kuota strictly reads existing authenticated CLI sessions or
-              explicit OS Keychain keys.
+              {t("ui.zero_auto_login_policy_kuota_strictly_re", "Zero auto-login policy: Kuota strictly reads existing authenticated CLI sessions or explicit OS Keychain keys.")}
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -796,7 +794,7 @@ export function ConnectionsView({
               variant="outline"
               className="text-[10px] text-slate-500 dark:text-zinc-400 bg-slate-100 dark:bg-zinc-900 border-slate-200 dark:border-zinc-700"
             >
-              Iconify Logos
+              {t("ui.iconify_logos", "Iconify Logos")}
             </Badge>
           </div>
         </CardHeader>
@@ -806,22 +804,22 @@ export function ConnectionsView({
               <TableHeader>
                 <TableRow className="border-slate-200 dark:border-zinc-800">
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Provider
+                    {t("ui.provider", "Provider")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Category
+                    {t("ui.category", "Category")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Billing Model
+                    {t("ui.billing_model", "Billing Model")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Telemetry Source
+                    {t("ui.telemetry_source", "Telemetry Source")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Auth / Env Key
+                    {t("ui.auth_env_key", "Auth / Env Key")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium text-right">
-                    Connection Status
+                    {t("ui.connection_status", "Connection Status")}
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -891,7 +889,7 @@ export function ConnectionsView({
                           </div>
                         ) : (
                           <span className="text-slate-400 dark:text-zinc-500">
-                            Local CLI Session
+                            {t("ui.local_cli_session", "Local CLI Session")}
                           </span>
                         )}
                       </TableCell>
@@ -899,21 +897,21 @@ export function ConnectionsView({
                         {isConnected ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                             <CheckCircle2 className="w-3 h-3 mr-1 inline" />
-                            Connected
+                            {t("ui.connected", "Connected")}
                           </span>
                         ) : isPartial ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                             <AlertCircle className="w-3 h-3 mr-1 inline" />
-                            Partial Quota
+                            {t("ui.partial_quota", "Partial Quota")}
                           </span>
                         ) : isBinaryMissing ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 dark:bg-zinc-900 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-800">
-                            CLI Missing
+                            {t("ui.cli_missing", "CLI Missing")}
                           </span>
                         ) : (
                           <div className="flex items-center justify-end space-x-2">
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-normal bg-slate-100 dark:bg-zinc-900/80 text-slate-500 dark:text-zinc-500 border border-slate-200 dark:border-zinc-800">
-                              Not Configured
+                              {t("ui.not_configured", "Not Configured")}
                             </span>
                             {a.envKeys.length > 0 && onNavigate && (
                               <button
@@ -921,8 +919,8 @@ export function ConnectionsView({
                                 onClick={() => onNavigate("settings")}
                                 className="text-[11px] text-blue-600 dark:text-blue-400 hover:text-blue-500 dark:hover:text-blue-300 font-medium hover:underline inline-flex items-center cursor-pointer"
                               >
-                                <span>Add Key</span>
-                                <span className="ml-0.5">&rarr;</span>
+                                <span>{t("ui.add_key", "Add Key")}</span>
+                                <span className="ml-0.5">{t("ui.text", "→")}</span>
                               </button>
                             )}
                           </div>
@@ -957,7 +955,7 @@ export function ConnectionsView({
                         </div>
                       </TableCell>
                       <TableCell className="text-xs text-slate-600 dark:text-zinc-400">
-                        Custom
+                        {t("ui.custom", "Custom")}
                       </TableCell>
                       <TableCell className="text-xs text-slate-700 dark:text-zinc-300">
                         <Badge variant="secondary" className="text-[10px] capitalize">
@@ -975,12 +973,12 @@ export function ConnectionsView({
                           {isConnected ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                               <CheckCircle2 className="w-3 h-3 mr-1 inline" />
-                              Connected
+                              {t("ui.connected", "Connected")}
                             </span>
                           ) : isPartial ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                               <AlertCircle className="w-3 h-3 mr-1 inline" />
-                              Partial Quota
+                              {t("ui.partial_quota", "Partial Quota")}
                             </span>
                           ) : isError ? (
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
@@ -997,7 +995,7 @@ export function ConnectionsView({
                             disabled={customSaving}
                             onClick={() => void handleRemoveCustom(c.id)}
                             className="p-1 rounded text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-                            title="Remove custom provider"
+                            title={t("ui.remove_custom_provider", "Remove custom provider")}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

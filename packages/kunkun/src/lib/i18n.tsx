@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Globe } from "lucide-react";
 import { cn } from "./utils.js";
+import { uiStringsEn, uiStringsZh } from "./i18n-ui.js";
 import {
   getLastHostLocale,
   normalizeLanguage,
@@ -345,8 +346,8 @@ export function LanguageToggleButton({ className }: { className?: string }) {
     <button
       type="button"
       onClick={toggleLang}
-      title={lang === "en" ? "切换为简体中文" : "Switch to English"}
-      aria-label="Toggle language"
+      title={t(lang === "en" ? "lang.switch_to_zh" : "lang.switch_to_en")}
+      aria-label={t("lang.toggle", "Toggle language")}
       className={cn(
         "inline-flex items-center space-x-1 px-1.5 py-1 rounded-md text-xs font-medium transition-colors border",
         "bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700",
@@ -355,7 +356,7 @@ export function LanguageToggleButton({ className }: { className?: string }) {
       )}
     >
       <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-      <span className="text-[11px] font-semibold">{lang === "en" ? "中" : "EN"}</span>
+      <span className="text-[11px] font-semibold">{lang === "en" ? "EN" : "中"}</span>
     </button>
   );
 }
@@ -406,6 +407,9 @@ export function LanguageSegmentedSelector({ className }: { className?: string })
     </div>
   );
 }
+
+Object.assign(translations.en, uiStringsEn);
+Object.assign(translations.zh, uiStringsZh);
 
 translations.en["credits.title"] = "Credits & Wallets";
 translations.en["credits.empty"] = "No credit history yet.";

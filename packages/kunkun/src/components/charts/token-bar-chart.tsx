@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface ModelUsageItem {
   model: string;
@@ -20,6 +21,7 @@ export function TokenBarChart({
   items: readonly ModelUsageItem[];
   className?: string;
 }) {
+  const { t } = useI18n();
   const maxTokens = Math.max(
     1,
     ...items.map(
@@ -31,7 +33,7 @@ export function TokenBarChart({
     <div className={cn("flex flex-col space-y-3 w-full text-xs", className)}>
       {items.length === 0 && (
         <p className="py-8 text-center text-xs text-slate-500 dark:text-zinc-400">
-          No model usage recorded for this period
+          {t("ui.no_model_usage_recorded_for_this_period", "No model usage recorded for this period")}
         </p>
       )}
       {items.map((item) => {
@@ -52,7 +54,7 @@ export function TokenBarChart({
             <div className="flex items-center justify-between text-zinc-300">
               <span className="font-medium text-zinc-100">{item.model}</span>
               <span className="text-[11px] text-zinc-400">
-                {total.toLocaleString()} tokens · {item.sharePercent.toFixed(1)}% · {costLabel}
+                {total.toLocaleString()} {t("ui.tokens_453977", "tokens ·")} {item.sharePercent.toFixed(1)}% · {costLabel}
               </span>
             </div>
 
@@ -81,15 +83,15 @@ export function TokenBarChart({
       <div className="flex items-center space-x-4 text-[10px] text-zinc-400 pt-2 border-t border-zinc-800/60">
         <span className="flex items-center space-x-1">
           <span className="w-2 h-2 rounded-full bg-sky-500 inline-block" />
-          <span>Input</span>
+          <span>{t("ui.input", "Input")}</span>
         </span>
         <span className="flex items-center space-x-1">
           <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" />
-          <span>Output</span>
+          <span>{t("ui.output", "Output")}</span>
         </span>
         <span className="flex items-center space-x-1">
           <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-          <span>Cached</span>
+          <span>{t("ui.cached", "Cached")}</span>
         </span>
       </div>
     </div>

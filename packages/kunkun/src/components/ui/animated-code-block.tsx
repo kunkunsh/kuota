@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Check, Copy, Terminal } from "lucide-react";
 import { cn } from "../../lib/utils.js";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface AnimatedCodeBlockProps extends React.HTMLAttributes<HTMLDivElement> {
   code: string;
@@ -62,6 +63,7 @@ export function AnimatedCodeBlock({
   className,
   ...props
 }: AnimatedCodeBlockProps) {
+  const { t } = useI18n();
   const [copied, setCopied] = React.useState(false);
   const [visibleCount, setVisibleCount] = React.useState(streamAnimation ? 0 : 9999);
 
@@ -110,7 +112,7 @@ export function AnimatedCodeBlock({
           <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
             {language}
           </span>
-          <span className="text-[10px] text-zinc-400 font-mono">({lines.length} lines)</span>
+          <span className="text-[10px] text-zinc-400 font-mono">({lines.length} {t("ui.lines", "lines)")}</span>
         </div>
 
         <button
@@ -121,12 +123,12 @@ export function AnimatedCodeBlock({
           {copied ? (
             <>
               <Check className="w-3 h-3 text-emerald-400" />
-              <span className="text-emerald-400 font-medium">Copied!</span>
+              <span className="text-emerald-400 font-medium">{t("ui.copied", "Copied!")}</span>
             </>
           ) : (
             <>
               <Copy className="w-3 h-3" />
-              <span>Copy</span>
+              <span>{t("ui.copy", "Copy")}</span>
             </>
           )}
         </button>

@@ -435,7 +435,7 @@ export function MenuBarPopoverView({
           <button
             type="button"
             onClick={handleCycleSize}
-            title="Cycle popover size"
+            title={t("ui.cycle_popover_size", "Cycle popover size")}
             className="rounded-md p-1.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] transition-colors cursor-pointer"
           >
             {popoverSize === "tall" ? (
@@ -448,7 +448,7 @@ export function MenuBarPopoverView({
             type="button"
             onClick={() => onRefresh?.()}
             disabled={isRefreshing}
-            title="Refresh quota telemetry (⌘R)"
+            title={t("ui.refresh_quota_telemetry_r", "Refresh quota telemetry (⌘R)")}
             className="rounded-md p-1.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] transition-colors disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw
@@ -566,7 +566,7 @@ export function MenuBarPopoverView({
                   <span>{isZh ? "建议切换订阅" : "Smart Fallback"}</span>
                 </div>
                 <div className="text-[11px] text-[var(--app-text-muted)]">
-                  {meta.shortName} exhausted. Switch to{" "}
+                  {meta.shortName} {t("ui.exhausted_switch_to", "exhausted. Switch to")}{" "}
                   <strong className="text-[var(--app-text)]">{fallbackAdvisor.meta.name}</strong> (
                   {fallbackAdvisor.desc}).
                 </div>
@@ -580,7 +580,7 @@ export function MenuBarPopoverView({
                     className="flex flex-1 items-center justify-center space-x-1.5 rounded-lg border border-amber-500/30 bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-[var(--app-text)] hover:bg-amber-500/30 cursor-pointer"
                   >
                     <ProviderIcon provider={fallbackAdvisor.provider} size={13} />
-                    <span>Focus {fallbackAdvisor.meta.shortName}</span>
+                    <span>{t("ui.focus", "Focus")} {fallbackAdvisor.meta.shortName}</span>
                     <ArrowRight className="h-3 w-3" />
                   </button>
                   <button
@@ -672,7 +672,7 @@ export function MenuBarPopoverView({
               <div className="flex items-center justify-between rounded-[12px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-xs">
                 <div className="flex items-center space-x-2">
                   <Coins className="h-3.5 w-3.5 text-[var(--ok)]" />
-                  <span>Credits</span>
+                  <span>{t("ui.credits_bfac50", "Credits")}</span>
                 </div>
                 <span className="font-mono font-semibold text-[var(--ok)]">
                   {selectedSnapshot.credits.unlimited
@@ -790,7 +790,7 @@ export function MenuBarPopoverView({
                 onClick={() => openExternal(meta.consoleUrl || "https://platform.openai.com/usage")}
                 className="flex w-full items-center justify-between rounded-[10px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] cursor-pointer"
               >
-                <span>Usage Dashboard</span>
+                <span>{t("ui.usage_dashboard", "Usage Dashboard")}</span>
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
               <button
@@ -798,7 +798,7 @@ export function MenuBarPopoverView({
                 onClick={() => openExternal(meta.docUrl || "https://status.openai.com")}
                 className="flex w-full items-center justify-between rounded-[10px] border border-[var(--app-border)] bg-[var(--app-surface)] p-2.5 text-[var(--app-text-muted)] hover:bg-[var(--app-raised)] hover:text-[var(--app-text)] cursor-pointer"
               >
-                <span>Status Page</span>
+                <span>{t("ui.status_page", "Status Page")}</span>
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>

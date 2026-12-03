@@ -14,6 +14,7 @@ import { Button } from "../ui/button.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { invokeTauri, isTauri } from "../../lib/tauri.js";
+import { useI18n } from "../../lib/i18n.js";
 
 export const ALERT_RULE_METRICS = ["remaining_below", "pace_above", "rate_limit"] as const;
 export type AlertRuleMetric = (typeof ALERT_RULE_METRICS)[number];
@@ -218,6 +219,7 @@ export function AlertsView({
   initialRules = [],
   now = new Date(),
 }: AlertsViewProps) {
+  const { t } = useI18n();
   const [rules, setRules] = React.useState<AlertRuleConfig[]>(() => [...initialRules]);
   const [enableNotifications, setEnableNotifications] = React.useState(true);
   const [notificationThreshold, setNotificationThreshold] = React.useState(15);
@@ -366,10 +368,10 @@ export function AlertsView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col space-y-1">
           <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
-            Alerts &amp; Quota Automation
+            {t("ui.alerts_quota_automation", "Alerts & Quota Automation")}
           </h2>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
-            Live local rule evaluation against collected provider snapshots and transition events.
+            {t("ui.live_local_rule_evaluation_against_colle", "Live local rule evaluation against collected provider snapshots and transition events.")}
           </p>
         </div>
 
@@ -387,7 +389,7 @@ export function AlertsView({
             onClick={() => setFormOpen((prev) => !prev)}
           >
             <Plus className="w-3.5 h-3.5 mr-1" />
-            Add Rule
+            {t("ui.add_rule", "Add Rule")}
           </Button>
         </div>
       </div>
@@ -399,24 +401,24 @@ export function AlertsView({
             <CardTitle className="text-sm font-semibold flex items-center justify-between">
               <span className="flex items-center space-x-2">
                 <Bell className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                <span>Notification Delivery</span>
+                <span>{t("ui.notification_delivery", "Notification Delivery")}</span>
               </span>
               <Badge variant={enableNotifications ? "success" : "secondary"}>
                 {enableNotifications ? "Enabled" : "Paused"}
               </Badge>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Global threshold for low-quota &amp; reset transitions (`detectQuotaAlertEvents`).
+              {t("ui.global_threshold_for_low_quota_reset_tra", "Global threshold for low-quota & reset transitions (`detectQuotaAlertEvents`).")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-slate-600 dark:text-zinc-400">
-                Alert notifications on low quota or reset
+                {t("ui.alert_notifications_on_low_quota_or_rese", "Alert notifications on low quota or reset")}
               </span>
               <button
                 type="button"
-                aria-label="Toggle quota notifications"
+                aria-label={t("ui.toggle_quota_notifications", "Toggle quota notifications")}
                 onClick={() => void handleToggleNotifications(!enableNotifications)}
                 className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
                   enableNotifications
@@ -429,7 +431,7 @@ export function AlertsView({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                Low quota threshold:
+                {t("ui.low_quota_threshold", "Low quota threshold:")}
               </span>
               {[10, 15, 20, 25].map((thresh) => (
                 <button
@@ -458,20 +460,20 @@ export function AlertsView({
                 ) : (
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
                 )}
-                <span>Live Evaluation Summary</span>
+                <span>{t("ui.live_evaluation_summary", "Live Evaluation Summary")}</span>
               </span>
               <Badge variant={triggeredCount > 0 ? "destructive" : "outline"}>
-                {triggeredCount} Triggered
+                {triggeredCount} {t("ui.triggered", "Triggered")}
               </Badge>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Evaluated across {snapshots.length} live snapshot(s).
+              {t("ui.evaluated_across", "Evaluated across")} {snapshots.length} {t("ui.live_snapshot_s", "live snapshot(s).")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-xs">
             {transitionEvents.length === 0 && triggeredCount === 0 ? (
               <p className="text-slate-500 dark:text-zinc-400">
-                No active rule triggers or quota transitions detected in the current sample.
+                {t("ui.no_active_rule_triggers_or_quota_transit", "No active rule triggers or quota transitions detected in the current sample.")}
               </p>
             ) : (
               <ul className="space-y-1.5">
@@ -485,7 +487,7 @@ export function AlertsView({
                       {ev.type === "low_quota" ? "Low quota transition" : "Quota reset"}
                     </span>
                     <span className="font-mono text-[11px]">
-                      {ev.remainingPercent.toFixed(0)}% left
+                      {ev.remainingPercent.toFixed(0)}{t("ui.left", "% left")}
                     </span>
                   </li>
                 ))}
@@ -514,24 +516,24 @@ export function AlertsView({
       {formOpen && (
         <Card className="border-emerald-500/40">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold">Create Alert Rule</CardTitle>
+            <CardTitle className="text-sm font-semibold">{t("ui.create_alert_rule", "Create Alert Rule")}</CardTitle>
             <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-              Rules are persisted to your local Kuota config and evaluated against live snapshots.
+              {t("ui.rules_are_persisted_to_your_local_kuota_", "Rules are persisted to your local Kuota config and evaluated against live snapshots.")}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleAddRule} className="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                  Provider
+                  {t("ui.provider", "Provider")}
                 </label>
                 <select
-                  aria-label="Alert provider"
+                  aria-label={t("ui.alert_provider", "Alert provider")}
                   value={providerId}
                   onChange={(e) => setProviderId(e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100"
                 >
-                  <option value="*">Any Provider</option>
+                  <option value="*">{t("ui.any_provider", "Any Provider")}</option>
                   {PROVIDER_CATALOG.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -542,11 +544,11 @@ export function AlertsView({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                  Window ID (optional)
+                  {t("ui.window_id_optional", "Window ID (optional)")}
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. weekly.all, primary"
+                  placeholder={t("ui.e_g_weekly_all_primary", "e.g. weekly.all, primary")}
                   value={windowId}
                   onChange={(e) => setWindowId(e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 font-mono"
@@ -555,10 +557,10 @@ export function AlertsView({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
-                  Condition Metric
+                  {t("ui.condition_metric", "Condition Metric")}
                 </label>
                 <select
-                  aria-label="Alert condition metric"
+                  aria-label={t("ui.alert_condition_metric", "Alert condition metric")}
                   value={metric}
                   onChange={(e) => {
                     const nextMetric = e.target.value as AlertRuleMetric;
@@ -569,9 +571,9 @@ export function AlertsView({
                   }}
                   className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100"
                 >
-                  <option value="remaining_below">Remaining quota &lt; %</option>
-                  <option value="pace_above">Usage pace &gt; Nx ideal</option>
-                  <option value="rate_limit">429 rate limit</option>
+                  <option value="remaining_below">{t("ui.remaining_quota", "Remaining quota < %")}</option>
+                  <option value="pace_above">{t("ui.usage_pace_nx_ideal", "Usage pace > Nx ideal")}</option>
+                  <option value="rate_limit">{t("ui.429_rate_limit", "429 rate limit")}</option>
                 </select>
               </div>
 
@@ -602,7 +604,7 @@ export function AlertsView({
                   disabled={saving}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
                 >
-                  Save Rule
+                  {t("ui.save_rule", "Save Rule")}
                 </Button>
                 <Button
                   type="button"
@@ -610,7 +612,7 @@ export function AlertsView({
                   size="sm"
                   onClick={() => setFormOpen(false)}
                 >
-                  Cancel
+                  {t("ui.cancel", "Cancel")}
                 </Button>
               </div>
             </form>
@@ -622,16 +624,16 @@ export function AlertsView({
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-            Configured Alert Rules ({rules.length})
+            {t("ui.configured_alert_rules", "Configured Alert Rules (")}{rules.length})
           </CardTitle>
           <CardDescription className="text-slate-500 dark:text-zinc-400">
-            Evaluated locally against live provider snapshots.
+            {t("ui.evaluated_locally_against_live_provider_", "Evaluated locally against live provider snapshots.")}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {evaluatedRules.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-300 dark:border-zinc-800 p-6 text-center text-xs text-slate-500 dark:text-zinc-400 space-y-2">
-              <p>No alert rules configured yet.</p>
+              <p>{t("ui.no_alert_rules_configured_yet", "No alert rules configured yet.")}</p>
               <Button
                 type="button"
                 variant="outline"
@@ -640,7 +642,7 @@ export function AlertsView({
                 onClick={() => setFormOpen(true)}
               >
                 <Plus className="w-3.5 h-3.5 mr-1" />
-                Add your first rule
+                {t("ui.add_your_first_rule", "Add your first rule")}
               </Button>
             </div>
           ) : (
@@ -648,16 +650,16 @@ export function AlertsView({
               <TableHeader>
                 <TableRow className="border-slate-200 dark:border-zinc-800">
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Target Window
+                    {t("ui.target_window", "Target Window")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Trigger Condition
+                    {t("ui.trigger_condition", "Trigger Condition")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Live Status
+                    {t("ui.live_status", "Live Status")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium text-right">
-                    Actions
+                    {t("ui.actions", "Actions")}
                   </TableHead>
                 </TableRow>
               </TableHeader>

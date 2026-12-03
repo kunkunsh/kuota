@@ -33,6 +33,7 @@ import {
 import { DailyDetails, ReportDetails, ReportTable } from "./durability-report-details.js";
 import { SessionStorageView } from "./session-storage-view.js";
 import { invokeTauri, isTauri } from "../../lib/tauri.js";
+import { useI18n } from "../../lib/i18n.js";
 
 const lookbacks = {
   "1": "1 day",
@@ -130,16 +131,17 @@ function useReport(days: string) {
 }
 
 export default function DurabilityReportView() {
+  const { t } = useI18n();
   const [days, setDays] = useState("7");
   const { main, drift, storage, checkpoints } = useReport(days);
   return (
-    <section className="kuota-report" aria-label="Durability & ROI report">
+    <section className="kuota-report" aria-label={t("ui.durability_roi_report", "Durability & ROI report")}>
       <style>{reportStyle}</style>
       <div className="kuota-report__content">
         <header className="qr-top">
           <div>
-            <div className="qr-kicker">Kuota · Subscription analysis</div>
-            <h1>Durability &amp; ROI</h1>
+            <div className="qr-kicker">{t("ui.kuota_subscription_analysis", "Kuota · Subscription analysis")}</div>
+            <h1>{t("ui.durability_roi", "Durability & ROI")}</h1>
             {main.status === "ready" && (
               <p className="qr-sub">
                 {main.report.from.slice(0, 10)} to {main.report.generatedAt.slice(0, 10)} ·{" "}
@@ -149,7 +151,7 @@ export default function DurabilityReportView() {
           </div>
           <div className="qr-controls" style={{ margin: 0 }}>
             <label>
-              Lookback{" "}
+              {t("ui.lookback", "Lookback")}{" "}
               <select value={days} onChange={(event) => setDays(event.target.value)}>
                 {Object.entries(lookbacks).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -164,25 +166,24 @@ export default function DurabilityReportView() {
                 download
                 href={`/api/durability?format=html&days=${days}&download=1`}
               >
-                Export Drive HTML
+                {t("ui.export_drive_html", "Export Drive HTML")}
               </a>
             )}
           </div>
         </header>
         {main.status === "loading" && (
           <p role="status" className="qr-empty">
-            Reading local quota history and token counters…
+            {t("ui.reading_local_quota_history_and_token_co", "Reading local quota history and token counters…")}
           </p>
         )}
         {main.status === "disabled" && (
           <p role="status" className="qr-empty">
-            Start <code>kuota web --durability</code> or enable local agent usage to read this
-            machine’s usage report.
+            {t("ui.start", "Start")} <code>{t("ui.kuota_web_durability", "kuota web --durability")}</code> {t("ui.or_enable_local_agent_usage_to_read_this", "or enable local agent usage to read this machine’s usage report.")}
           </p>
         )}
         {main.status === "error" && (
           <p role="alert" className="qr-empty">
-            The local report is unavailable. Change the lookback or reopen this page to try again.
+            {t("ui.the_local_report_is_unavailable_change_t", "The local report is unavailable. Change the lookback or reopen this page to try again.")}
           </p>
         )}
         {(main.status === "disabled" || main.status === "error") && <SessionStorageView />}
@@ -206,6 +207,7 @@ function Dashboard({
   storage,
   checkpoints,
 }: ChartInputs & { report: DurabilityReportWithInsights }) {
+  const { t } = useI18n();
   const input = useMemo(
     () => ({ report, drift, storage, checkpoints }),
     [report, drift, storage, checkpoints],
@@ -221,7 +223,7 @@ function Dashboard({
   return (
     <>
       <div className="qr-controls">
-        <div className="qr-segment" role="group" aria-label="Token basis">
+        <div className="qr-segment" role="group" aria-label={t("ui.token_basis", "Token basis")}>
           {chartBases.map((basis) => (
             <button
               type="button"
@@ -234,8 +236,8 @@ function Dashboard({
             </button>
           ))}
         </div>
-        <div className="qr-segment" role="group" aria-label="Comparison scale">
-          <span className="qr-label">Scale:</span>
+        <div className="qr-segment" role="group" aria-label={t("ui.comparison_scale", "Comparison scale")}>
+          <span className="qr-label">{t("ui.scale_20ae8c", "Scale:")}</span>
           {comparisonScaleList.map((scale) => (
             <button
               type="button"
@@ -255,11 +257,11 @@ function Dashboard({
           aria-pressed={state.decals}
           onClick={() => setState((value) => ({ ...value, decals: !value.decals }))}
         >
-          Pattern fills
+          {t("ui.pattern_fills", "Pattern fills")}
         </button>
       </div>
       {drift?.pools.length ? (
-        <div className="qr-verdicts" aria-label="Capacity verdicts">
+        <div className="qr-verdicts" aria-label={t("ui.capacity_verdicts", "Capacity verdicts")}>
           {drift.pools.map((row, i) => (
             <button
               type="button"
@@ -281,7 +283,7 @@ function Dashboard({
           ))}
         </div>
       ) : null}
-      <div className="qr-kpis" aria-label="Local token and quota totals">
+      <div className="qr-kpis" aria-label={t("ui.local_token_and_quota_totals", "Local token and quota totals")}>
         {usageTiles(report).map((row) => (
           <div className="qr-kpi" key={row.title}>
             <span>{row.title}</span>
@@ -305,7 +307,7 @@ function Dashboard({
                 id === "drift" && filters.length ? (
                   <div className="qr-chart-action">
                     <label>
-                      Basis{" "}
+                      {t("ui.basis", "Basis")}{" "}
                       <select
                         value={state.driftBasis}
                         onChange={(e) => {
@@ -321,12 +323,12 @@ function Dashboard({
                       </select>
                     </label>
                     <label>
-                      Pool{" "}
+                      {t("ui.pool", "Pool")}{" "}
                       <select
                         value={state.driftFilter}
                         onChange={(e) => setDriftFilter(e.target.value)}
                       >
-                        <option value="">All pools</option>
+                        <option value="">{t("ui.all_pools", "All pools")}</option>
                         {filters.map((pool) => (
                           <option key={pool}>{pool}</option>
                         ))}
@@ -334,8 +336,7 @@ function Dashboard({
                     </label>
                     {drift && (
                       <small className="qr-sub">
-                        ±{drift.thresholds.warnPct}% warning band · −{drift.thresholds.alertPct}%
-                        alert line
+                        ±{drift.thresholds.warnPct}{t("ui.warning_band", "% warning band · −")}{drift.thresholds.alertPct}{t("ui.alert_line", "% alert line")}
                       </small>
                     )}
                   </div>
@@ -347,7 +348,7 @@ function Dashboard({
                         type="button"
                         onClick={() => resetTree((value) => value + 1)}
                       >
-                        Reset view
+                        {t("ui.reset_view", "Reset view")}
                       </button>
                     )}
                     <button
@@ -362,7 +363,7 @@ function Dashboard({
                 ) : id === "radar" ? (
                   <div className="qr-chart-action">
                     <label>
-                      Scale{" "}
+                      {t("ui.scale", "Scale")}{" "}
                       <select
                         value={state.scale}
                         onChange={(e) => {
@@ -381,7 +382,7 @@ function Dashboard({
                 ) : id === "daily" && state.date ? (
                   <div className="qr-chart-action">
                     <label>
-                      Date{" "}
+                      {t("ui.date", "Date")}{" "}
                       <select value={state.date} onChange={(e) => setDate(e.target.value)}>
                         {report.daily.map((day) => (
                           <option key={day.date}>{day.date}</option>
@@ -401,10 +402,9 @@ function Dashboard({
               extra={
                 id === "drift" ? (
                   <section className="qr-card qr-card--sidebar">
-                    <h2>Why a raw drop is not always shrinkage</h2>
+                    <h2>{t("ui.why_a_raw_drop_is_not_always_shrinkage", "Why a raw drop is not always shrinkage")}</h2>
                     <p className="qr-description">
-                      Week-over-week movement on the three capacity bases. A warning requires
-                      consistent Sol-equivalent and Tier S+A declines.
+                      {t("ui.week_over_week_movement_on_the_three_cap", "Week-over-week movement on the three capacity bases. A warning requires consistent Sol-equivalent and Tier S+A declines.")}
                     </p>
                     <ReportTable data={mixDecomposition(drift)} wrapClass="qr-mix-table" />
                   </section>

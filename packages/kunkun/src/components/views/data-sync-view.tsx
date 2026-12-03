@@ -13,6 +13,7 @@ import { Badge } from "../ui/badge.js";
 import { Button } from "../ui/button.js";
 import { AnimatedCodeBlock } from "../ui/animated-code-block.js";
 import { invokeTauri, isTauri } from "../../lib/tauri.js";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface DataSyncViewProps {
   events?: readonly QuotaHistoryEventV1[];
@@ -68,6 +69,7 @@ export function selectLatestTelemetryPayload(
 const numberFmt = new Intl.NumberFormat("en-US");
 
 export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps) {
+  const { t } = useI18n();
   const [syncDirectory, setSyncDirectory] = React.useState<string | null>(null);
   const [directoryInput, setDirectoryInput] = React.useState<string>("");
   const [syncSaving, setSyncSaving] = React.useState(false);
@@ -196,11 +198,10 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
     <div className="flex flex-col space-y-6">
       <div className="flex flex-col space-y-1">
         <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
-          Data, Sync &amp; Storage Center
+          {t("ui.data_sync_storage_center", "Data, Sync & Storage Center")}
         </h2>
         <p className="text-xs text-slate-500 dark:text-zinc-400">
-          Local JSONL journal telemetry, folder-based checkpoint ledger sync, and measured session
-          storage footprint.
+          {t("ui.local_jsonl_journal_telemetry_folder_bas", "Local JSONL journal telemetry, folder-based checkpoint ledger sync, and measured session storage footprint.")}
         </p>
       </div>
 
@@ -212,7 +213,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
               <div className="flex items-center space-x-2">
                 <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <CardTitle className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Local Journal &amp; Disk Footprint
+                  {t("ui.local_journal_disk_footprint", "Local Journal & Disk Footprint")}
                 </CardTitle>
               </div>
               <Badge variant={events.length > 0 ? "success" : "outline"}>
@@ -222,30 +223,29 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
               </Badge>
             </div>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Append-only UTC-day JSONL files under{" "}
+              {t("ui.append_only_utc_day_jsonl_files_under", "Append-only UTC-day JSONL files under")}{" "}
               <code className="font-mono text-[11px]">kuota/history/</code>
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             <p className="text-slate-600 dark:text-zinc-400">
-              Stores sanitized stock percentages partitioned by UTC day. Credentials, prompts, and
-              raw tokens are never written to the quota journal.
+              {t("ui.stores_sanitized_stock_percentages_parti", "Stores sanitized stock percentages partitioned by UTC day. Credentials, prompts, and raw tokens are never written to the quota journal.")}
             </p>
             <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-white/70 dark:bg-zinc-950/60 p-3 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-zinc-400">Journal events loaded</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.journal_events_loaded", "Journal events loaded")}</span>
                 <span className="font-mono font-semibold text-slate-900 dark:text-zinc-100">
                   {numberFmt.format(events.length)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-zinc-400">Latest journal sample</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.latest_journal_sample", "Latest journal sample")}</span>
                 <span className="font-mono text-[11px] text-slate-700 dark:text-zinc-300">
                   {latestEventObservedAt ?? "None recorded"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-zinc-400">Session storage on disk</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.session_storage_on_disk", "Session storage on disk")}</span>
                 <span className="font-mono text-[11px] text-slate-800 dark:text-zinc-200">
                   {storageState.status === "loading"
                     ? "Measuring…"
@@ -280,7 +280,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
               <div className="flex items-center space-x-2">
                 <FolderSync className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 <CardTitle className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Checkpoint Ledger Sync
+                  {t("ui.checkpoint_ledger_sync", "Checkpoint Ledger Sync")}
                 </CardTitle>
               </div>
               <Badge variant={syncEnabled ? "success" : "outline"}>
@@ -288,20 +288,19 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
               </Badge>
             </div>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Publish sanitized capacity rollups to a synced local folder (e.g. Drive or iCloud)
+              {t("ui.publish_sanitized_capacity_rollups_to_a_", "Publish sanitized capacity rollups to a synced local folder (e.g. Drive or iCloud)")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
             <p className="text-slate-600 dark:text-zinc-400">
-              Configured via <code className="font-mono text-[11px]">ledgerSync.directory</code>.
-              Only capacity checkpoints and sanitized rollups are written.
+              {t("ui.configured_via", "Configured via")} <code className="font-mono text-[11px]">ledgerSync.directory</code>{t("ui.only_capacity_checkpoints_and_sanitized_", ". Only capacity checkpoints and sanitized rollups are written.")}
             </p>
             <form onSubmit={handleSaveDirectory} className="space-y-2">
               <label
                 htmlFor="ledger-sync-directory"
                 className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400"
               >
-                Sync Directory (absolute path)
+                {t("ui.sync_directory_absolute_path", "Sync Directory (absolute path)")}
               </label>
               <input
                 id="ledger-sync-directory"
@@ -330,7 +329,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
                       onClick={() => void persistLedgerSync(null)}
                       className="text-xs cursor-pointer"
                     >
-                      Disable
+                      {t("ui.disable", "Disable")}
                     </Button>
                   )}
                 </div>
@@ -351,7 +350,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
           <div className="flex items-center justify-between">
             <CardTitle className="text-sm font-semibold text-slate-900 dark:text-zinc-100 flex items-center space-x-2">
               <ShieldCheck className="w-4 h-4 text-emerald-500" />
-              <span>Sanitized Payload Inspector</span>
+              <span>{t("ui.sanitized_payload_inspector", "Sanitized Payload Inspector")}</span>
             </CardTitle>
             {latestPayload && (
               <Badge variant="outline" className="text-[11px] font-mono">
@@ -362,8 +361,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
             )}
           </div>
           <CardDescription className="text-slate-500 dark:text-zinc-400">
-            Live normalized JSON payload from your local journal or latest redacted probe.
-            Secrets, tokens, and system paths are excluded by Effect Schema validation.
+            {t("ui.live_normalized_json_payload_from_your_l", "Live normalized JSON payload from your local journal or latest redacted probe. Secrets, tokens, and system paths are excluded by Effect Schema validation.")}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -375,8 +373,7 @@ export function DataSyncView({ events = [], snapshots = [] }: DataSyncViewProps)
             />
           ) : (
             <div className="rounded-lg border border-dashed border-slate-300 dark:border-zinc-800 p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
-              No telemetry payloads recorded yet. Trigger a provider refresh or collect quota
-              history to inspect a live sanitized payload.
+              {t("ui.no_telemetry_payloads_recorded_yet_trigg", "No telemetry payloads recorded yet. Trigger a provider refresh or collect quota history to inspect a live sanitized payload.")}
             </div>
           )}
         </CardContent>

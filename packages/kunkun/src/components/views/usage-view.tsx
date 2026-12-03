@@ -34,6 +34,7 @@ import {
   formatCompactUsd,
   formatShortDateKey,
 } from "../../lib/usage-metrics.js";
+import { useI18n, type I18nContextValue } from "../../lib/i18n.js";
 
 const PROVIDER_LABELS = {
   codex: "Codex",
@@ -42,10 +43,14 @@ const PROVIDER_LABELS = {
   opencode: "OpenCode",
 } as const;
 
-const PERIOD_OPTIONS: readonly { readonly id: AgentUsagePeriod; readonly label: string }[] = [
-  { id: "today", label: "Today (1d)" },
-  { id: "week", label: "7 days" },
-  { id: "month", label: "30 days" },
+const PERIOD_OPTIONS: readonly {
+  readonly id: AgentUsagePeriod;
+  readonly labelKey: string;
+  readonly fallback: string;
+}[] = [
+  { id: "today", labelKey: "ui.period_today", fallback: "Today (1d)" },
+  { id: "week", labelKey: "ui.period_7_days", fallback: "7 days" },
+  { id: "month", labelKey: "ui.period_30_days", fallback: "30 days" },
 ];
 
 export interface UsageViewProps {
@@ -127,48 +132,47 @@ function shareCostTitle(share: AgentUsageShare): string | undefined {
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-function disabledContent(onEnable: UsageViewProps["onAgentUsageEnable"]) {
+function disabledContent(t: I18nContextValue["t"], onEnable: UsageViewProps["onAgentUsageEnable"]) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Local agent tracking is off</CardTitle>
+        <CardTitle>{t("ui.local_agent_tracking_is_off", "Local agent tracking is off")}</CardTitle>
         <CardDescription>
-          Enable it to read your local Codex, Claude Code, Copilot, and OpenCode usage files.
+          {t("ui.enable_it_to_read_your_local_codex_claud", "Enable it to read your local Codex, Claude Code, Copilot, and OpenCode usage files.")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-xs text-slate-500 dark:text-zinc-400">
-          Kuota stores sanitized token counts and project basenames on this device for 91 days. It never
-          stores prompts, replies, tool content, credentials, or absolute paths.
+          {t("ui.kuota_stores_sanitized_token_counts_and_", "Kuota stores sanitized token counts and project basenames on this device for 91 days. It never stores prompts, replies, tool content, credentials, or absolute paths.")}
         </p>
         <button
           type="button"
-          aria-label="Enable local agent tracking"
+          aria-label={t("ui.enable_local_agent_tracking", "Enable local agent tracking")}
           onClick={() => void onEnable?.()}
           className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 motion-reduce:transition-none"
         >
-          Enable local agent tracking
+          {t("ui.enable_local_agent_tracking", "Enable local agent tracking")}
         </button>
       </CardContent>
     </Card>
   );
 }
 
-function emptyContent(refresh: UsageViewProps["onAgentUsageRefresh"]) {
+function emptyContent(t: I18nContextValue["t"], refresh: UsageViewProps["onAgentUsageRefresh"]) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Usage snapshot unavailable</CardTitle>
-        <CardDescription>Kuota could not read a local usage snapshot. Source errors are shown per agent.</CardDescription>
+        <CardTitle>{t("ui.usage_snapshot_unavailable", "Usage snapshot unavailable")}</CardTitle>
+        <CardDescription>{t("ui.kuota_could_not_read_a_local_usage_snaps", "Kuota could not read a local usage snapshot. Source errors are shown per agent.")}</CardDescription>
       </CardHeader>
       <CardContent>
         <button
           type="button"
-          aria-label="Refresh local agent usage"
+          aria-label={t("ui.refresh_local_agent_usage", "Refresh local agent usage")}
           onClick={() => void refresh?.()}
           className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 motion-reduce:transition-none"
         >
-          Refresh
+          {t("ui.refresh", "Refresh")}
         </button>
       </CardContent>
     </Card>
@@ -194,6 +198,7 @@ export function UsageView({
   now,
   defaultPeriod = "today",
 }: UsageViewProps) {
+  const { t } = useI18n();
   const { resolvedTheme } = useTheme();
   const [period, setPeriod] = React.useState<AgentUsagePeriod>(defaultPeriod);
   const [localNow, setLocalNow] = React.useState(() => now ?? new Date());
@@ -240,10 +245,10 @@ export function UsageView({
   }));
 
   if (!agentUsageEnabled) {
-    return <div className="flex flex-col gap-3">{errorNotice(agentUsageError)}{disabledContent(onAgentUsageEnable)}</div>;
+    return <div className="flex flex-col gap-3">{errorNotice(agentUsageError)}{disabledContent(t, onAgentUsageEnable)}</div>;
   }
   if (agentUsage === null) {
-    return <div className="flex flex-col gap-3">{errorNotice(agentUsageError)}{emptyContent(onAgentUsageRefresh)}</div>;
+    return <div className="flex flex-col gap-3">{errorNotice(agentUsageError)}{emptyContent(t, onAgentUsageRefresh)}</div>;
   }
 
   const liveSessions = agentUsage.live;
@@ -252,8 +257,10 @@ export function UsageView({
   const cacheHitPct = computeCacheHitPercent(totals?.tokens);
   const monthlySpend = computeSubscriptionMonthlySpend(snapshots);
   const roiMultiplier = computeRoiMultiplier(totals?.estimatedUsd, monthlySpend, period);
-  const activePeriodLabel =
-    PERIOD_OPTIONS.find((opt) => opt.id === period)?.label ?? period;
+  const activePeriodOption = PERIOD_OPTIONS.find((opt) => opt.id === period);
+  const activePeriodLabel = activePeriodOption
+    ? t(activePeriodOption.labelKey, activePeriodOption.fallback)
+    : period;
 
   const periodProviders = selectedPeriod?.providers ?? [];
   const topModels = (selectedPeriod?.models ?? []).slice(0, 5);
@@ -271,16 +278,16 @@ export function UsageView({
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
-            Agent usage
+            {t("ui.agent_usage", "Agent usage")}
           </h2>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
-            Local session activity, token counts, and cost provenance.
+            {t("ui.local_session_activity_token_counts_and_", "Local session activity, token counts, and cost provenance.")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
-            aria-label="Agent usage period"
+            aria-label={t("ui.agent_usage_period", "Agent usage period")}
             className="inline-flex rounded-[9px] border border-[var(--app-border)] bg-[var(--app-track)] p-0.5 text-xs"
           >
             {PERIOD_OPTIONS.map((item) => (
@@ -296,28 +303,28 @@ export function UsageView({
                     : "text-[var(--app-text-muted)] hover:text-[var(--app-text)]",
                 )}
               >
-                {item.label}
+                {t(item.labelKey, item.fallback)}
               </button>
             ))}
           </div>
           {onAgentUsageRefresh !== undefined && (
             <button
               type="button"
-              aria-label="Refresh local agent usage"
+              aria-label={t("ui.refresh_local_agent_usage", "Refresh local agent usage")}
               onClick={() => void onAgentUsageRefresh()}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 motion-reduce:transition-none"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> {t("ui.refresh", "Refresh")}
             </button>
           )}
           {onAgentUsageClear !== undefined && (
             <button
               type="button"
-              aria-label="Clear saved agent usage and pause tracking"
+              aria-label={t("ui.clear_saved_agent_usage_and_pause_tracki", "Clear saved agent usage and pause tracking")}
               onClick={() => void onAgentUsageClear()}
               className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800 motion-reduce:transition-none"
             >
-              Clear local data
+              {t("ui.clear_local_data", "Clear local data")}
             </button>
           )}
         </div>
@@ -326,8 +333,8 @@ export function UsageView({
       {errorNotice(agentUsageError)}
 
       <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-        <span className="font-semibold text-amber-700 dark:text-amber-200">Cost labels:</span>{" "}
-        API estimates use public API rates and are not a subscription bill. Provider-reported costs stay separate.
+        <span className="font-semibold text-amber-700 dark:text-amber-200">{t("ui.cost_labels", "Cost labels:")}</span>{" "}
+        {t("ui.api_estimates_use_public_api_rates_and_a", "API estimates use public API rates and are not a subscription bill. Provider-reported costs stay separate.")}
       </div>
 
       {/* Hero Spending / API Value Card */}
@@ -335,7 +342,7 @@ export function UsageView({
         <CardContent className="p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs text-[var(--app-text-muted)]">
-              <span className="font-semibold text-[var(--app-text)]">API-equivalent value</span>
+              <span className="font-semibold text-[var(--app-text)]">{t("ui.api_equivalent_value", "API-equivalent value")}</span>
               <Badge variant="outline" className="text-[11px] font-medium">
                 {activePeriodLabel}
               </Badge>
@@ -377,7 +384,7 @@ export function UsageView({
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,
                   })}{" "}
-                  exact)
+                  {t("ui.exact", "exact)")}
                 </span>
               )}
           </div>
@@ -402,7 +409,7 @@ export function UsageView({
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--app-text-muted)]">
             <span className="tabular-nums" title={`${totalTokens.toLocaleString()} tokens`}>
-              {compactTokens} tokens · {cacheHitPct}% from cache
+              {compactTokens} {t("ui.tokens_453977", "tokens ·")} {cacheHitPct}{t("ui.from_cache", "% from cache")}
             </span>
             {periodProviders.length > 0 && (
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--app-text-tertiary)]">
@@ -426,16 +433,16 @@ export function UsageView({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
           <div>
-            <CardTitle className="text-sm">Now</CardTitle>
-            <CardDescription>Active local agent sessions</CardDescription>
+            <CardTitle className="text-sm">{t("ui.now_e3b820", "Now")}</CardTitle>
+            <CardDescription>{t("ui.active_local_agent_sessions", "Active local agent sessions")}</CardDescription>
           </div>
           <Badge variant="outline" aria-label={`${liveSessions.length} active agent sessions`}>
-            {liveSessions.length} active
+            {liveSessions.length} {t("ui.active_2bb6b9", "active")}
           </Badge>
         </CardHeader>
         <CardContent className="space-y-2">
           {liveSessions.length === 0 ? (
-            <p className="py-5 text-center text-xs text-slate-500 dark:text-zinc-400">No active agent sessions</p>
+            <p className="py-5 text-center text-xs text-slate-500 dark:text-zinc-400">{t("ui.no_active_agent_sessions", "No active agent sessions")}</p>
           ) : (
             <>
               {(liveSessions.length <= 4 || showAllLive ? liveSessions : liveSessions.slice(0, 4)).map((session) => (
@@ -456,13 +463,13 @@ export function UsageView({
                       </span>
                       <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
                         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" aria-hidden="true" />
-                        Working
+                        {t("ui.working", "Working")}
                       </span>
                       <span className="font-mono text-slate-600 dark:text-zinc-300">{session.model}</span>
                       <span className="text-slate-500 dark:text-zinc-400">· {session.project || "Project unavailable"}</span>
                     </div>
                     <div className="mt-1 text-slate-500 dark:text-zinc-400">
-                      {tokenTotal(session).toLocaleString()} tokens · {tokenDescription(session)} · {costLabel(session)}
+                      {tokenTotal(session).toLocaleString()} {t("ui.tokens_453977", "tokens ·")} {tokenDescription(session)} · {costLabel(session)}
                     </div>
                   </div>
                   <time className="font-mono text-slate-500 dark:text-zinc-400" dateTime={session.startedAt}>
@@ -488,19 +495,19 @@ export function UsageView({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Total tokens</CardDescription>
+            <CardDescription>{t("ui.total_tokens", "Total tokens")}</CardDescription>
             <CardTitle className="text-xl tabular-nums" title={totalTokens.toLocaleString()}>
               {compactTokens}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
             {totalTokens >= 1000 ? `${totalTokens.toLocaleString()} · ` : ""}
-            {totals?.recordCount ?? 0} usage records · {activePeriodLabel}
+            {totals?.recordCount ?? 0} {t("ui.usage_records", "usage records ·")} {activePeriodLabel}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>API-equivalent estimate</CardDescription>
+            <CardDescription>{t("ui.api_equivalent_estimate", "API-equivalent estimate")}</CardDescription>
             <CardTitle
               className="text-xl tabular-nums"
               title={
@@ -515,21 +522,21 @@ export function UsageView({
             </CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400">
-            Based on known model rates; not a subscription bill
+            {t("ui.based_on_known_model_rates_not_a_subscri", "Based on known model rates; not a subscription bill")}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Cache efficiency</CardDescription>
+            <CardDescription>{t("ui.cache_efficiency", "Cache efficiency")}</CardDescription>
             <CardTitle className="text-xl tabular-nums">{cacheHitPct}%</CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-            {formatCompactTokens(totals?.tokens.cacheRead ?? 0)} cache read · {activePeriodLabel}
+            {formatCompactTokens(totals?.tokens.cacheRead ?? 0)} {t("ui.cache_read", "cache read ·")} {activePeriodLabel}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Provider-reported cost</CardDescription>
+            <CardDescription>{t("ui.provider_reported_cost", "Provider-reported cost")}</CardDescription>
             <CardTitle
               className="text-xl tabular-nums"
               title={
@@ -544,7 +551,7 @@ export function UsageView({
             </CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-            {totals?.unpricedRecords ?? 0} unpriced · separate from estimates
+            {totals?.unpricedRecords ?? 0} {t("ui.unpriced_separate_from_estimates", "unpriced · separate from estimates")}
           </CardContent>
         </Card>
       </div>
@@ -554,15 +561,15 @@ export function UsageView({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <div>
-              <CardTitle className="text-sm">Models</CardTitle>
-              <CardDescription>Top 5 models · {activePeriodLabel}</CardDescription>
+              <CardTitle className="text-sm">{t("ui.models", "Models")}</CardTitle>
+              <CardDescription>{t("ui.top_5_models", "Top 5 models ·")} {activePeriodLabel}</CardDescription>
             </div>
             <Badge variant="outline">{topModels.length}</Badge>
           </CardHeader>
           <CardContent className="space-y-3">
             {topModels.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
-                No model usage recorded for this period
+                {t("ui.no_model_usage_recorded_for_this_period", "No model usage recorded for this period")}
               </p>
             ) : (
               topModels.map((share, index) => {
@@ -614,15 +621,15 @@ export function UsageView({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <div>
-              <CardTitle className="text-sm">Projects</CardTitle>
-              <CardDescription>Top 5 projects · {activePeriodLabel}</CardDescription>
+              <CardTitle className="text-sm">{t("ui.projects", "Projects")}</CardTitle>
+              <CardDescription>{t("ui.top_5_projects", "Top 5 projects ·")} {activePeriodLabel}</CardDescription>
             </div>
             <Badge variant="outline">{topProjects.length}</Badge>
           </CardHeader>
           <CardContent className="space-y-3">
             {topProjects.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500 dark:text-zinc-400">
-                No project usage recorded for this period
+                {t("ui.no_project_usage_recorded_for_this_perio", "No project usage recorded for this period")}
               </p>
             ) : (
               topProjects.map((share, index) => {
@@ -662,15 +669,15 @@ export function UsageView({
       <Card>
         <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3 pb-3">
           <div>
-            <CardTitle className="text-sm">Activity &amp; Streak</CardTitle>
-            <CardDescription>91-day local coding activity</CardDescription>
+            <CardTitle className="text-sm">{t("ui.activity_streak", "Activity & Streak")}</CardTitle>
+            <CardDescription>{t("ui.91_day_local_coding_activity", "91-day local coding activity")}</CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <Badge variant="warning" className="tabular-nums">
               🔥 {activitySummary.currentStreakDays}d
             </Badge>
             <span className="text-[var(--app-text-muted)] tabular-nums">
-              Active days:{" "}
+              {t("ui.active_days", "Active days:")}{" "}
               <strong className="font-semibold text-[var(--app-text)]">
                 {activitySummary.activeDaysCount}
               </strong>
@@ -683,7 +690,7 @@ export function UsageView({
                   : undefined
               }
             >
-              Busiest day:{" "}
+              {t("ui.busiest_day", "Busiest day:")}{" "}
               <strong className="font-semibold text-[var(--app-text)]">
                 {activitySummary.busiestDay
                   ? `${formatShortDateKey(activitySummary.busiestDay.date)} · ${formatCompactTokens(activitySummary.busiestDay.tokens)}`
@@ -694,7 +701,7 @@ export function UsageView({
         </CardHeader>
         <CardContent>
           <ActivityTerrain
-            title="Activity"
+            title={t("ui.activity", "Activity")}
             subtitle={`91-day local history · ${formatCompactTokens(activitySummary.totalTokens)} tokens`}
             data={terrainPoints}
           />
@@ -704,8 +711,8 @@ export function UsageView({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
           <div>
-            <CardTitle className="text-sm">Trend</CardTitle>
-            <CardDescription>Token activity by local hour or day</CardDescription>
+            <CardTitle className="text-sm">{t("ui.trend", "Trend")}</CardTitle>
+            <CardDescription>{t("ui.token_activity_by_local_hour_or_day", "Token activity by local hour or day")}</CardDescription>
           </div>
           <Badge variant="outline">{activePeriodLabel}</Badge>
         </CardHeader>
@@ -716,8 +723,8 @@ export function UsageView({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Model breakdown</CardTitle>
-          <CardDescription>Input, cached input, output, and known cost provenance</CardDescription>
+          <CardTitle className="text-sm">{t("ui.model_breakdown", "Model breakdown")}</CardTitle>
+          <CardDescription>{t("ui.input_cached_input_output_and_known_cost", "Input, cached input, output, and known cost provenance")}</CardDescription>
         </CardHeader>
         <CardContent>
           <TokenBarChart items={modelItems} />

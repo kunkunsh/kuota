@@ -467,11 +467,10 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
     <div className="flex flex-col space-y-6">
       <div className="flex flex-col space-y-1">
         <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
-          Settings &amp; Configuration
+          {t("ui.settings_configuration", "Settings & Configuration")}
         </h2>
         <p className="text-xs text-slate-500 dark:text-zinc-400">
-          OS Keychain credentials, appearance themes, local scheduler parameters, and retention
-          policies.
+          {t("ui.os_keychain_credentials_appearance_theme", "OS Keychain credentials, appearance themes, local scheduler parameters, and retention policies.")}
         </p>
       </div>
 
@@ -496,12 +495,11 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                   </Badge>
                   <span className="text-[11px] text-slate-400 dark:text-zinc-600">·</span>
                   <span className="text-xs text-slate-500 dark:text-zinc-400 font-medium">
-                    AI Quota Suite
+                    {t("ui.ai_quota_suite", "AI Quota Suite")}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-zinc-400 max-w-xl">
-                  Unified multi-provider quota telemetry, real-time rate pacing, token burn
-                  tracking, and native desktop HUD.
+                  {t("ui.unified_multi_provider_quota_telemetry_r", "Unified multi-provider quota telemetry, real-time rate pacing, token burn tracking, and native desktop HUD.")}
                 </p>
               </div>
             </div>
@@ -511,13 +509,13 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                 variant="outline"
                 className="text-[10px] border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400"
               >
-                Tauri 2 · Rust Core
+                {t("ui.tauri_2_rust_core", "Tauri 2 · Rust Core")}
               </Badge>
               <Badge
                 variant="outline"
                 className="text-[10px] border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400"
               >
-                MIT License
+                {t("ui.mit_license", "MIT License")}
               </Badge>
             </div>
           </div>
@@ -528,10 +526,10 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold flex items-center space-x-2 text-slate-900 dark:text-zinc-100">
               <Palette className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-              <span>Appearance &amp; Brand Theme</span>
+              <span>{t("ui.appearance_brand_theme", "Appearance & Brand Theme")}</span>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Toggle between Dark, Light, and System appearances with adaptive vector mark rendering
+              {t("ui.toggle_between_dark_light_and_system_app", "Toggle between Dark, Light, and System appearances with adaptive vector mark rendering")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-xs">
@@ -541,7 +539,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                   {t("theme.appearance")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Select color theme for web dashboard, desktop chrome, and vector icons
+                  {t("ui.select_color_theme_for_web_dashboard_des", "Select color theme for web dashboard, desktop chrome, and vector icons")}
                 </div>
               </div>
               <ThemeSegmentedSelector />
@@ -553,7 +551,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                   {t("lang.language")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Switch between English and 简体中文 interface translations
+                  {t("ui.switch_between_english_and_interface_tra", "Switch between English and Simplified Chinese interface translations")}
                 </div>
               </div>
               <LanguageSegmentedSelector />
@@ -567,7 +565,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                       <KuotaLogo size={32} withBackground={false} theme={resolvedTheme} />
                     </div>
                     <span className="text-[10px] text-slate-500 dark:text-zinc-500">
-                      Unboxed Glyph
+                      {t("ui.unboxed_glyph", "Unboxed Glyph")}
                     </span>
                   </div>
 
@@ -576,25 +574,25 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                       <KuotaLogo size={32} withBackground={true} theme={resolvedTheme} />
                     </div>
                     <span className="text-[10px] text-slate-500 dark:text-zinc-500">
-                      Squircle Icon
+                      {t("ui.squircle_icon", "Squircle Icon")}
                     </span>
                   </div>
                 </div>
 
                 <div className="flex flex-col space-y-0.5">
                   <div className="font-medium text-xs text-slate-800 dark:text-zinc-200">
-                    Kuota Vector System A ({resolvedTheme} mode)
+                    {t("ui.kuota_vector_system_a", "Kuota Vector System A (")}{resolvedTheme} {t("ui.mode", "mode)")}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Mint arc (
+                    {t("ui.mint_arc", "Mint arc (")}
                     <code className="text-[10px] text-emerald-600 dark:text-emerald-400">
                       #36D7A2
                     </code>
-                    ), {resolvedTheme === "dark" ? "ivory" : "graphite"} glyph (
+                    ), {resolvedTheme === "dark" ? "ivory" : "graphite"} {t("ui.glyph", "glyph (")}
                     <code className="text-[10px] text-slate-700 dark:text-zinc-300">
                       {resolvedTheme === "dark" ? "#F6F8F5" : "#1C2026"}
                     </code>
-                    ), deterministic SVG.
+                    {t("ui.deterministic_svg", "), deterministic SVG.")}
                   </div>
                 </div>
               </div>
@@ -603,7 +601,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                 variant="outline"
                 className="text-[10px] self-start sm:self-center text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700"
               >
-                SVG Master
+                {t("ui.svg_master", "SVG Master")}
               </Badge>
             </div>
           </CardContent>
@@ -625,7 +623,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                   {t("update.current_version")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400 font-mono">
-                  v{CURRENT_APP_VERSION} · Channel: Stable Releases
+                  v{CURRENT_APP_VERSION} {t("ui.channel_stable_releases", "· Channel: Stable Releases")}
                 </div>
               </div>
               <div className="flex items-center space-x-2">
@@ -708,21 +706,20 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold flex items-center space-x-2">
               <AppWindow className="w-4 h-4 text-emerald-400" />
-              <span>Menu Bar App &amp; Transient Popover</span>
+              <span>{t("ui.menu_bar_app_transient_popover", "Menu Bar App & Transient Popover")}</span>
             </CardTitle>
             <CardDescription>
-              Toggle the status bar icon and configure the transient HUD popover behavior
+              {t("ui.toggle_the_status_bar_icon_and_configure", "Toggle the status bar icon and configure the transient HUD popover behavior")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-xs">
             <div className="flex items-center justify-between py-2 border-b border-slate-200 dark:border-zinc-800">
               <div className="space-y-0.5 pr-4">
                 <div className="font-medium text-slate-800 dark:text-zinc-200">
-                  Show Menu Bar Icon
+                  {t("ui.show_menu_bar_icon", "Show Menu Bar Icon")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Display Kuota in the macOS menu bar with live quota stats. Click to toggle HUD
-                  popover.
+                  {t("ui.display_kuota_in_the_macos_menu_bar_with", "Display Kuota in the macOS menu bar with live quota stats. Click to toggle HUD popover.")}
                 </div>
               </div>
               <button
@@ -743,18 +740,17 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
             <div className="flex items-center justify-between py-2 border-b border-slate-200 dark:border-zinc-800">
               <div className="space-y-0.5">
                 <div className="font-medium text-slate-800 dark:text-zinc-200">
-                  Auto-Dismiss on Blur (Focus Loss)
+                  {t("ui.auto_dismiss_on_blur_focus_loss", "Auto-Dismiss on Blur (Focus Loss)")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Like native system monitors (Stats, iStat Menus), the popover closes immediately
-                  when clicking outside.
+                  {t("ui.like_native_system_monitors_stats_istat_", "Like native system monitors (Stats, iStat Menus), the popover closes immediately when clicking outside.")}
                 </div>
               </div>
               <Badge
                 variant="outline"
                 className="text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
               >
-                Active
+                {t("ui.active", "Active")}
               </Badge>
             </div>
 
@@ -762,22 +758,21 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
             <div className="py-2 border-b border-slate-200 dark:border-zinc-800 space-y-2">
               <div className="space-y-0.5">
                 <div className="font-medium text-slate-800 dark:text-zinc-200">
-                  Status Bar Display Format
+                  {t("ui.status_bar_display_format", "Status Bar Display Format")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Choose what telemetry appears directly next to the menu bar icon in the macOS
-                  status bar
+                  {t("ui.choose_what_telemetry_appears_directly_n", "Choose what telemetry appears directly next to the menu bar icon in the macOS status bar")}
                 </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                 {(
                   [
-                    { id: "aggregate", label: "Aggregate %" },
-                    { id: "primary_percent", label: "Primary %" },
-                    { id: "lowest_quota", label: "Lowest Quota" },
-                    { id: "wallet_spend", label: "Spend / Balance" },
-                    { id: "provider_label", label: "Provider + %" },
-                    { id: "icon_only", label: "Icon Only" },
+                    { id: "aggregate", label: t("ui.aggregate_ba3952", "Aggregate %") },
+                    { id: "primary_percent", label: t("ui.primary_11748e", "Primary %") },
+                    { id: "lowest_quota", label: t("ui.lowest_quota_0481b8", "Lowest Quota") },
+                    { id: "wallet_spend", label: t("ui.spend_balance_9f4a21", "Spend / Balance") },
+                    { id: "provider_label", label: t("ui.provider_6da65e", "Provider + %") },
+                    { id: "icon_only", label: t("ui.icon_only_72e185", "Icon Only") },
                   ] as const satisfies readonly { id: MenuBarDisplayMode; label: string }[]
                 ).map((mode) => {
                   const preview = computeTrayTitle(snapshots, mode.id, null, now) || "—";
@@ -812,11 +807,10 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                 <div className="space-y-0.5 pr-4">
                   <div className="font-medium text-slate-800 dark:text-zinc-200 flex items-center space-x-1.5">
                     <Bell className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
-                    <span>Low Quota Sound Alerts</span>
+                    <span>{t("ui.low_quota_sound_alerts", "Low Quota Sound Alerts")}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Send native macOS banner notifications with sound when remaining quota drops
-                    below threshold or resets.
+                    {t("ui.send_native_macos_banner_notifications_w", "Send native macOS banner notifications with sound when remaining quota drops below threshold or resets.")}
                   </div>
                 </div>
                 <button
@@ -837,7 +831,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
               {enableNotifications && (
                 <div className="flex items-center space-x-2 pt-1 pl-1">
                   <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Warning Threshold:
+                    {t("ui.warning_threshold", "Warning Threshold:")}
                   </span>
                   {[10, 15, 20, 25].map((thresh) => (
                     <button
@@ -865,18 +859,17 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
             <div>
               <CardTitle className="text-sm font-semibold flex items-center space-x-2">
                 <Key className="w-4 h-4 text-emerald-400" />
-                <span>Provider API Keys &amp; Credentials</span>
+                <span>{t("ui.provider_api_keys_credentials", "Provider API Keys & Credentials")}</span>
                 <Badge
                   variant="outline"
                   className="text-[10px] text-emerald-400 border-emerald-500/30 bg-emerald-500/10 font-normal ml-1"
                 >
                   <Lock className="w-2.5 h-2.5 mr-1 inline" />
-                  OS Keychain Encrypted
+                  {t("ui.os_keychain_encrypted", "OS Keychain Encrypted")}
                 </Badge>
               </CardTitle>
               <CardDescription>
-                Credentials are stored directly in your OS Keychain (Apple Keychain / Windows
-                Credential Manager). Zero plaintext files.
+                {t("ui.credentials_are_stored_directly_in_your_", "Credentials are stored directly in your OS Keychain (Apple Keychain / Windows Credential Manager). Zero plaintext files.")}
               </CardDescription>
             </div>
             {statusNotice && (
@@ -914,7 +907,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                             </span>
                             {isSaved && (
                               <span className="text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded px-1.5 py-0.2 shrink-0">
-                                Protected
+                                {t("ui.protected", "Protected")}
                               </span>
                             )}
                           </div>
@@ -931,7 +924,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                         className="flex items-center space-x-1 text-[11px] text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-200 px-2 py-0.5 rounded bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 transition-colors cursor-pointer"
                       >
                         <HelpCircle className="w-3 h-3 text-indigo-500 dark:text-indigo-400" />
-                        <span>Where to get</span>
+                        <span>{t("ui.where_to_get", "Where to get")}</span>
                       </button>
                     </div>
 
@@ -947,7 +940,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                             onClick={() => openConsoleUrl(p.consoleUrl)}
                             className="inline-flex items-center space-x-1 px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-700 dark:text-indigo-200 border border-indigo-500/30 font-medium transition-colors text-[10px] cursor-pointer"
                           >
-                            <span>Open Developer Console</span>
+                            <span>{t("ui.open_developer_console", "Open Developer Console")}</span>
                             <ExternalLink className="w-2.5 h-2.5 ml-1" />
                           </button>
                         )}
@@ -998,7 +991,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                             className="flex items-center space-x-1 px-2 py-1 rounded text-red-600 dark:text-red-400 hover:bg-red-500/10 border border-red-500/20 text-[10px] transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
-                            <span>Remove</span>
+                            <span>{t("ui.remove", "Remove")}</span>
                           </button>
                         )}
                         <button
@@ -1007,7 +1000,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                           className="flex items-center space-x-1 px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-100 border border-slate-300 dark:border-zinc-700 text-[10px] font-medium transition-colors cursor-pointer"
                         >
                           <Save className="w-3 h-3 mr-0.5" />
-                          <span>Save Key</span>
+                          <span>{t("ui.save_key", "Save Key")}</span>
                         </button>
                       </div>
                     </div>
@@ -1021,18 +1014,18 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
               <div className="space-y-0.5 pr-4">
                 <div className="font-medium text-slate-800 dark:text-zinc-200 flex items-center space-x-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-                  <span>Claude CLI /usage Fallback (Zero Keychain)</span>
+                  <span>{t("ui.claude_cli_usage_fallback_zero_keychain", "Claude CLI /usage Fallback (Zero Keychain)")}</span>
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  macOS Keychain auto-reads are disabled by default. Kuota uses{" "}
-                  <code>.credentials.json</code> and Claude Desktop{" "}
-                  <code>plan-usage-history.json</code>; enable this to probe{" "}
-                  <code>claude /usage</code> via PTY per <code>CLAUDE_CONFIG_DIR</code>.
+                  {t("ui.macos_keychain_auto_reads_are_disabled_b", "macOS Keychain auto-reads are disabled by default. Kuota uses")}{" "}
+                  <code>.credentials.json</code> {t("ui.and_claude_desktop", "and Claude Desktop")}{" "}
+                  <code>plan-usage-history.json</code>{t("ui.enable_this_to_probe", "; enable this to probe")}{" "}
+                  <code>{t("ui.claude_usage", "claude /usage")}</code> {t("ui.via_pty_per", "via PTY per")} <code>CLAUDE_CONFIG_DIR</code>.
                 </div>
               </div>
               <button
                 type="button"
-                aria-label="Toggle Claude CLI /usage fallback"
+                aria-label={t("ui.toggle_claude_cli_usage_fallback", "Toggle Claude CLI /usage fallback")}
                 onClick={() => handleToggleClaudeCliFallback(!claudeCliFallbackEnabled)}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
                   claudeCliFallbackEnabled ? "bg-emerald-500" : "bg-slate-300 dark:bg-zinc-700"
@@ -1051,14 +1044,13 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
               <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>
                 <strong className="text-slate-800 dark:text-zinc-200">
-                  Zero Plaintext Guarantee:
+                  {t("ui.zero_plaintext_guarantee", "Zero Plaintext Guarantee:")}
                 </strong>{" "}
-                Entered API keys are stored via{" "}
+                {t("ui.entered_api_keys_are_stored_via", "Entered API keys are stored via")}{" "}
                 <code className="text-emerald-700 dark:text-emerald-300 font-mono">
-                  tauri-plugin-keyring
+                  {t("ui.tauri_plugin_keyring", "tauri-plugin-keyring")}
                 </code>{" "}
-                in your native OS Keychain (Apple Keychain on macOS, Windows Credential Manager on
-                Windows). They are never saved in plaintext files or synced to the cloud.
+                {t("ui.in_your_native_os_keychain_apple_keychai", "in your native OS Keychain (Apple Keychain on macOS, Windows Credential Manager on Windows). They are never saved in plaintext files or synced to the cloud.")}
               </span>
             </div>
           </CardContent>
@@ -1069,61 +1061,61 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold flex items-center space-x-2 text-slate-900 dark:text-zinc-100">
               <Clock className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-              <span>Sampling Cadence</span>
+              <span>{t("ui.sampling_cadence", "Sampling Cadence")}</span>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Frequency of automated background quota checks
+              {t("ui.frequency_of_automated_background_quota_", "Frequency of automated background quota checks")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-xs">
             <div className="flex items-center justify-between py-2 border-b border-slate-200 dark:border-zinc-800">
               <div>
                 <div className="font-medium text-slate-800 dark:text-zinc-200">
-                  Adaptive Sampling
+                  {t("ui.adaptive_sampling", "Adaptive Sampling")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  15 min while active coding, 60 min background
+                  {t("ui.15_min_while_active_coding_60_min_backgr", "15 min while active coding, 60 min background")}
                 </div>
               </div>
               <Badge
                 variant="outline"
                 className="text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
               >
-                Active
+                {t("ui.active", "Active")}
               </Badge>
             </div>
 
             <div className="flex items-center justify-between py-2 border-b border-slate-200 dark:border-zinc-800">
               <div>
                 <div className="font-medium text-slate-800 dark:text-zinc-200">
-                  Sleeping Device Mode
+                  {t("ui.sleeping_device_mode", "Sleeping Device Mode")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Skip checks on lid close; no catch-up synthetic events
+                  {t("ui.skip_checks_on_lid_close_no_catch_up_syn", "Skip checks on lid close; no catch-up synthetic events")}
                 </div>
               </div>
               <Badge
                 variant="outline"
                 className="text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700"
               >
-                Enabled
+                {t("ui.enabled", "Enabled")}
               </Badge>
             </div>
 
             <div className="flex items-center justify-between py-2">
               <div>
                 <div className="font-medium text-slate-800 dark:text-zinc-200">
-                  429 Rate Limit Cooldown
+                  {t("ui.429_rate_limit_cooldown", "429 Rate Limit Cooldown")}
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Enforce strict 15-minute wait before retry
+                  {t("ui.enforce_strict_15_minute_wait_before_ret", "Enforce strict 15-minute wait before retry")}
                 </div>
               </div>
               <Badge
                 variant="outline"
                 className="text-slate-600 dark:text-zinc-400 border-slate-300 dark:border-zinc-700"
               >
-                Enforced
+                {t("ui.enforced", "Enforced")}
               </Badge>
             </div>
           </CardContent>
@@ -1134,27 +1126,27 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold flex items-center space-x-2 text-slate-900 dark:text-zinc-100">
               <HardDrive className="w-4 h-4 text-sky-500 dark:text-sky-400" />
-              <span>Local Storage &amp; Retention</span>
+              <span>{t("ui.local_storage_retention", "Local Storage & Retention")}</span>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Disk space policy for historical JSONL events
+              {t("ui.disk_space_policy_for_historical_jsonl_e", "Disk space policy for historical JSONL events")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-xs">
             <div className="flex items-center justify-between py-2 border-b border-slate-200 dark:border-zinc-800">
-              <span className="text-slate-600 dark:text-zinc-300">Retention Horizon</span>
+              <span className="text-slate-600 dark:text-zinc-300">{t("ui.retention_horizon", "Retention Horizon")}</span>
               <span className="font-medium text-slate-900 dark:text-zinc-100">
-                400 days (local JSONL)
+                {t("ui.400_days_local_jsonl", "400 days (local JSONL)")}
               </span>
             </div>
             <div className="flex items-center justify-between py-2 border-b border-slate-200 dark:border-zinc-800">
-              <span className="text-slate-600 dark:text-zinc-300">Partition Strategy</span>
+              <span className="text-slate-600 dark:text-zinc-300">{t("ui.partition_strategy", "Partition Strategy")}</span>
               <span className="font-medium text-slate-900 dark:text-zinc-100">
-                UTC Day (events-YYYY-MM-DD.jsonl)
+                {t("ui.utc_day_events_yyyy_mm_dd_jsonl", "UTC Day (events-YYYY-MM-DD.jsonl)")}
               </span>
             </div>
             <div className="flex items-center justify-between py-2">
-              <span className="text-slate-600 dark:text-zinc-300">Measured Session Footprint</span>
+              <span className="text-slate-600 dark:text-zinc-300">{t("ui.measured_session_footprint", "Measured Session Footprint")}</span>
               <span className="font-medium text-slate-900 dark:text-zinc-100 tabular-nums">
                 {storageStats.status === "loading"
                   ? "Measuring local storage…"
@@ -1181,7 +1173,7 @@ export function SettingsView({ snapshots = [], now = new Date() }: SettingsViewP
                       {p.provider}
                     </span>
                     : {formatSessionStorageBytes(p.allocatedBytes)} (
-                    {countFormatter.format(p.files)} files)
+                    {countFormatter.format(p.files)} {t("ui.files_a83e07", "files)")}
                   </span>
                 ))}
               </div>

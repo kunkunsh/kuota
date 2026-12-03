@@ -209,7 +209,7 @@ function DashboardLayout() {
           <div className="flex items-center space-x-1.5">
             <span
               className="w-1.5 h-1.5 rounded-full bg-[var(--ok)]"
-              title="All adapters healthy"
+              title={t("ui.all_adapters_healthy", "All adapters healthy")}
             />
             <span>v0.1.2</span>
           </div>
@@ -245,7 +245,7 @@ function DashboardLayout() {
               data-tauri-drag-region
               className="pointer-events-none text-[11px] text-[var(--app-text-tertiary)]"
             >
-              Live Quota Telemetry &amp; Pacing
+              {t("ui.live_quota_telemetry_pacing", "Live Quota Telemetry & Pacing")}
             </span>
           </div>
 
@@ -259,7 +259,7 @@ function DashboardLayout() {
                 disabled={ctx.isRefreshing}
                 onClick={() => ctx.onRefresh?.()}
                 className="flex items-center space-x-1.5 px-2.5 py-1 rounded-[8px] bg-transparent hover:bg-[var(--app-raised)] text-[var(--app-text-muted)] hover:text-[var(--app-text)] text-[11px] font-medium transition-colors border border-[var(--app-border-strong)] cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
-                title="Trigger immediate live quota probe"
+                title={t("ui.trigger_immediate_live_quota_probe", "Trigger immediate live quota probe")}
               >
                 <RefreshCw
                   className={`w-3 h-3 ${
@@ -305,10 +305,10 @@ function DashboardLayout() {
               <div className="flex items-center space-x-2.5">
                 <Loader size="xs" variant="emerald" />
                 <span className="font-medium">
-                  Connecting to local AI quota providers (Antigravity · Claude · Codex)...
+                  {t("ui.connecting_to_local_ai_quota_providers_a", "Connecting to local AI quota providers (Antigravity · Claude · Codex)...")}
                 </span>
               </div>
-              <span className="text-[10px] opacity-80 font-mono">updating...</span>
+              <span className="text-[10px] opacity-80 font-mono">{t("ui.updating", "updating...")}</span>
             </div>
           )}
           <Outlet />

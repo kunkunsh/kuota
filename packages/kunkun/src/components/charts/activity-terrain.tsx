@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
 import type { QuotaHistoryEventV1 } from "@kuota/core";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface ActivityTerrainDataPoint {
   col: number; // e.g. 0 to 25 (26 columns / weeks)
@@ -76,6 +77,7 @@ export function ActivityTerrain({
   className,
   ...props
 }: ActivityTerrainProps) {
+  const { t } = useI18n();
   const [mode, setMode] = React.useState<"flat" | "terrain">("terrain");
   const [hovered, setHovered] = React.useState<ActivityTerrainDataPoint | null>(null);
 
@@ -193,7 +195,7 @@ export function ActivityTerrain({
             )}
             onClick={() => setMode("flat")}
           >
-            Flat
+            {t("ui.flat", "Flat")}
           </button>
           <button
             type="button"
@@ -205,7 +207,7 @@ export function ActivityTerrain({
             )}
             onClick={() => setMode("terrain")}
           >
-            Terrain
+            {t("ui.terrain", "Terrain")}
           </button>
         </div>
       </div>
@@ -314,8 +316,8 @@ export function ActivityTerrain({
           <div className="absolute top-2 left-6 pointer-events-none p-2 rounded-xl bg-zinc-900/95 border border-zinc-700/80 shadow-xl backdrop-blur-md text-xs space-y-0.5">
             <div className="font-semibold text-zinc-100">{hovered.label}</div>
             <div className="text-zinc-400">
-              Activity volume: <strong className="text-white">{hovered.value}%</strong> ·{" "}
-              {hovered.count} snapshots
+              {t("ui.activity_volume", "Activity volume:")} <strong className="text-white">{hovered.value}%</strong> ·{" "}
+              {hovered.count} {t("ui.snapshots", "snapshots")}
             </div>
           </div>
         )}
@@ -323,7 +325,7 @@ export function ActivityTerrain({
 
       {/* Footer Legend: Less [■ ■ ■ ■ ■] More matching kokonut UI */}
       <div className="flex items-center justify-end space-x-2 text-xs text-zinc-500 pt-1">
-        <span>Less</span>
+        <span>{t("ui.less", "Less")}</span>
         <div className="flex items-center space-x-1">
           <div className="w-2.5 h-2.5 rounded-sm bg-[#18181b] border border-zinc-800" />
           <div className="w-2.5 h-2.5 rounded-sm bg-[#3f3f46]" />
@@ -331,7 +333,7 @@ export function ActivityTerrain({
           <div className="w-2.5 h-2.5 rounded-sm bg-[#d4d4d8]" />
           <div className="w-2.5 h-2.5 rounded-sm bg-[#ffffff]" />
         </div>
-        <span>More</span>
+        <span>{t("ui.more", "More")}</span>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface MetricCardSegment {
   label: string;
@@ -57,6 +58,7 @@ export function MetricCard({
   className,
   ...props
 }: MetricCardProps) {
+  const { t } = useI18n();
   const [currentPeriod, setCurrentPeriod] = React.useState(activePeriod);
 
   const width = 360;
@@ -144,14 +146,14 @@ export function MetricCard({
           {(startLabel || endLabel || previousPath) && (
             <div className="flex items-center justify-between text-[10px] text-zinc-500 pt-1 border-b border-zinc-800/60 pb-2">
               <span>{startLabel}</span>
-              {previousPath && <span className="text-zinc-400">--- Previous period</span>}
+              {previousPath && <span className="text-zinc-400">{t("ui.previous_period", "--- Previous period")}</span>}
               <span>{endLabel}</span>
             </div>
           )}
         </div>
       ) : (
         <div className="py-4 text-center text-[11px] text-zinc-500 border-y border-zinc-800/60">
-          No time-series data available
+          {t("ui.no_time_series_data_available", "No time-series data available")}
         </div>
       )}
 

@@ -14,6 +14,7 @@ import {
 } from "@kuota/charts";
 import type { ReactNode } from "react";
 import type { DurabilityReportWithInsights } from "@kuota/core";
+import { useI18n } from "../../lib/i18n.js";
 
 export function ReportTable({
   data,
@@ -24,6 +25,7 @@ export function ReportTable({
   wrapClass?: string;
   numeric?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className={`qr-table-wrap ${wrapClass}`}
@@ -52,7 +54,7 @@ export function ReportTable({
             ))
           ) : (
             <tr>
-              <td colSpan={data.headings.length}>No records in this range.</td>
+              <td colSpan={data.headings.length}>{t("ui.no_records_in_this_range", "No records in this range.")}</td>
             </tr>
           )}
         </tbody>
@@ -62,14 +64,15 @@ export function ReportTable({
 }
 
 export function DailyDetails({ day }: { day: DurabilityReportWithInsights["daily"][number] }) {
+  const { t } = useI18n();
   const [models, snapshots] = localDailyTables(day);
   return (
     <section className="qr-section" aria-label={`Daily usage for ${day.date}`} aria-live="polite">
       <h3>
-        {day.date} · {whole.format(day.events)} records · {whole.format(day.sessions)} sessions
+        {day.date} · {whole.format(day.events)} {t("ui.records", "records ·")} {whole.format(day.sessions)} {t("ui.sessions", "sessions")}
       </h3>
       <ReportTable data={models} numeric />
-      <h3>Quota snapshots</h3>
+      <h3>{t("ui.quota_snapshots", "Quota snapshots")}</h3>
       <ReportTable data={snapshots} />
     </section>
   );
@@ -82,6 +85,7 @@ export function ReportDetails({
   report: DurabilityReportWithInsights;
   scale?: ComparisonScale;
 }) {
+  const { t } = useI18n();
   const when = timeFormatter(report.timezone);
   const { benchmarks } = report.capabilityCatalog;
   const scores = new Map<string, { intelligence?: number; coding?: number }>(
@@ -145,10 +149,9 @@ export function ReportDetails({
   return (
     <>
       <section className="qr-card qr-section">
-        <h2>Capability tiers &amp; Sol-equivalent tokens</h2>
+        <h2>{t("ui.capability_tiers_sol_equivalent_tokens", "Capability tiers & Sol-equivalent tokens")}</h2>
         <p className="qr-description">
-          Catalog v{report.capabilityCatalog.version}. Fresh input includes uncached input and cache
-          writes. Unmapped models stay in raw totals.
+          {t("ui.catalog_v", "Catalog v")}{report.capabilityCatalog.version}{t("ui.fresh_input_includes_uncached_input_and_", ". Fresh input includes uncached input and cache writes. Unmapped models stay in raw totals.")}
         </p>
         <ReportTable
           data={{
@@ -157,7 +160,7 @@ export function ReportDetails({
           }}
           numeric
         />
-        <h3>Projected capacity at 100% of a weekly quota</h3>
+        <h3>{t("ui.projected_capacity_at_100_of_a_weekly_qu", "Projected capacity at 100% of a weekly quota")}</h3>
         <ReportTable
           data={{
             headings: [
@@ -174,7 +177,7 @@ export function ReportDetails({
         />
         {report.actualPlanTiers && Object.keys(report.actualPlanTiers).length > 0 && (
           <details open className="qr-detail">
-            <summary>Subscribed plan tiers &amp; normalization multipliers</summary>
+            <summary>{t("ui.subscribed_plan_tiers_normalization_mult", "Subscribed plan tiers & normalization multipliers")}</summary>
             <ReportTable
               data={{
                 headings: ["Provider", "Plan tier", "Multiplier", "Monthly USD", "Source"],
@@ -190,14 +193,14 @@ export function ReportDetails({
           </details>
         )}
         <details className="qr-detail">
-          <summary>Catalog weights and AA reference</summary>
+          <summary>{t("ui.catalog_weights_and_aa_reference", "Catalog weights and AA reference")}</summary>
           <p className="qr-description">
             {benchmarks.label} ·{" "}
             <a href={benchmarks.intelligenceSource}>
-              Intelligence v{benchmarks.intelligenceVersion}
+              {t("ui.intelligence_v_8fead7", "Intelligence v")}{benchmarks.intelligenceVersion}
             </a>
             {" · "}
-            <a href={benchmarks.codingSource}>Coding v{benchmarks.codingVersion}</a>
+            <a href={benchmarks.codingSource}>{t("ui.coding_v_bdfd1d", "Coding v")}{benchmarks.codingVersion}</a>
           </p>
           <ReportTable
             data={{
@@ -214,7 +217,7 @@ export function ReportDetails({
           />
         </details>
         <details className="qr-detail">
-          <summary>Quota movement and confidence by epoch</summary>
+          <summary>{t("ui.quota_movement_and_confidence_by_epoch", "Quota movement and confidence by epoch")}</summary>
           <ReportTable
             data={{
               headings: [
@@ -242,10 +245,9 @@ export function ReportDetails({
         </details>
       </section>
       <section className="qr-card qr-section">
-        <h2>Where quota &amp; token data comes from</h2>
+        <h2>{t("ui.where_quota_token_data_comes_from", "Where quota & token data comes from")}</h2>
         <p className="qr-description">
-          Counts are per source within the selected lookback. Mirrored data can appear in multiple
-          sources.
+          {t("ui.counts_are_per_source_within_the_selecte", "Counts are per source within the selected lookback. Mirrored data can appear in multiple sources.")}
         </p>
         <ReportTable
           data={{
@@ -280,17 +282,17 @@ function PricingInsights({
 }: {
   insights: NonNullable<DurabilityReportWithInsights["insights"]>;
 }) {
+  const { t } = useI18n();
   const source = (url: string) => (
     <a href={url} target="_blank" rel="noopener noreferrer">
-      Source
+      {t("ui.source", "Source")}
     </a>
   );
   return (
     <section className="qr-card qr-section">
-      <h2>AI Pricing, Equivalent API ROI &amp; Verdict</h2>
+      <h2>{t("ui.ai_pricing_equivalent_api_roi_verdict", "AI Pricing, Equivalent API ROI & Verdict")}</h2>
       <p className="qr-description">
-        Research sidecar · {insights.researchedAt.slice(0, 10)} · Estimates use the stated model
-        mapping, time range and billing assumptions.
+        {t("ui.research_sidecar", "Research sidecar ·")} {insights.researchedAt.slice(0, 10)} {t("ui.estimates_use_the_stated_model_mapping_t", "· Estimates use the stated model mapping, time range and billing assumptions.")}
       </p>
       <p>{insights.diagnosis}</p>
       {insights.recommendations.length > 0 && (
@@ -316,7 +318,7 @@ function PricingInsights({
       )}
       {insights.tiers.length > 0 && (
         <details open className="qr-detail">
-          <summary>Subscription tiers</summary>
+          <summary>{t("ui.subscription_tiers", "Subscription tiers")}</summary>
           <PricingTable
             headings={["Provider", "Tier", "USD / month", "Terms", "Source"]}
             rows={insights.tiers.map((row) => [
@@ -331,7 +333,7 @@ function PricingInsights({
       )}
       {insights.prices.length > 0 && (
         <details className="qr-detail">
-          <summary>API token prices</summary>
+          <summary>{t("ui.api_token_prices", "API token prices")}</summary>
           <PricingTable
             headings={[
               "Model",

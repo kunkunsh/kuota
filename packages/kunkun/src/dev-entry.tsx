@@ -5,7 +5,7 @@ import { KuotaDashboard, type DashboardRoute } from "./app.js";
 import { MenuBarPopoverView } from "./components/views/menu-bar-popover-view.js";
 import type { HistoryForecastMode, HistoryRange } from "./components/views/history-view.js";
 import { ThemeProvider } from "./lib/theme.js";
-import { I18nProvider } from "./lib/i18n.js";
+import { I18nProvider, useI18n } from "./lib/i18n.js";
 import { invokeTauri, isTauri } from "./lib/tauri.js";
 import {
   clearTelemetryCache,
@@ -773,6 +773,9 @@ function parseCachedMode(value: string | undefined): HistoryForecastMode {
 }
 
 function DevApp() {
+  const { t: notifyTFn } = useI18n();
+  const notifyT = React.useRef(notifyTFn);
+  notifyT.current = notifyTFn;
   const params = new URLSearchParams(window.location.search);
   const initialRoute = (params.get("route") || "overview") as DashboardRoute;
   const islandMode = (params.get("mode") || "launcher") as "launcher" | "island";
@@ -1001,14 +1004,14 @@ function DevApp() {
                   const pMeta = getProviderMeta(alert.provider);
                   if (alert.type === "low_quota") {
                     await invoke("send_desktop_notification", {
-                      title: "Kuota · Low Quota Warning",
+                      title: notifyT.current("ui.kuota_low_quota_warning", "Kuota · Low Quota Warning"),
                       subtitle: `${pMeta.name} is running low`,
                       body: `Remaining quota is down to ${alert.remainingPercent}%. Time to pace or switch.`,
                       sound: true,
                     });
                   } else if (alert.type === "quota_reset") {
                     await invoke("send_desktop_notification", {
-                      title: "Kuota · Quota Restored",
+                      title: notifyT.current("ui.kuota_quota_restored", "Kuota · Quota Restored"),
                       subtitle: `${pMeta.name} reset completed`,
                       body: `Quota has been restored to ${alert.remainingPercent}%. Ready to build!`,
                       sound: true,

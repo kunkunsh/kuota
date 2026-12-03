@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface SpendingRingSlice {
   id: string;
@@ -22,6 +23,7 @@ export function SpendingRing({
   className,
   ...props
 }: SpendingRingProps) {
+  const { t } = useI18n();
   const [activeId, setActiveId] = React.useState<string>(slices[0]?.id ?? "");
 
   const activeSlice = slices.find((s) => s.id === activeId) ?? slices[0] ?? null;
@@ -137,7 +139,7 @@ export function SpendingRing({
                 </div>
               </>
             ) : (
-              <div className="text-xs text-zinc-500">No spending data</div>
+              <div className="text-xs text-zinc-500">{t("ui.no_spending_data", "No spending data")}</div>
             )}
           </div>
         </div>

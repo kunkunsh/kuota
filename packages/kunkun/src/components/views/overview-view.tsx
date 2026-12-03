@@ -243,7 +243,7 @@ export function OverviewView({
   onRefresh,
 }: OverviewViewProps) {
   const { resolvedTheme } = useTheme();
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const isZh = lang === "zh";
 
   // K-5 fix: all React hooks unconditionally at the top level
@@ -553,7 +553,7 @@ export function OverviewView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">
           <h1 className="text-[20px] leading-[26px] font-semibold tracking-[-0.02em] text-[var(--app-text)]">
-            {isZh ? "Overview · 概览" : "Overview"}
+            {t("ui.overview_0efc2e", "Overview")}
           </h1>
           <span className="text-xs text-[var(--app-text-tertiary)] tabular-nums">
             ·{" "}
@@ -595,7 +595,7 @@ export function OverviewView({
           <div className="inline-flex rounded-[9px] border border-[var(--app-border)] bg-[var(--app-track)] p-0.5 text-xs">
             {(
               [
-                { id: "pool", label: isZh ? "Pool 池化" : "Pool" },
+                { id: "pool", label: t("ui.pool_778627", "Pool") },
                 { id: "account", label: isZh ? "分账号" : "Per-Account" },
               ] as const
             ).map((item) => (
@@ -689,9 +689,7 @@ export function OverviewView({
                   : "Connecting to local AI quota providers..."}
               </div>
               <p className="mt-1 text-xs text-[var(--app-text-muted)]">
-                {isZh
-                  ? "正在后台采集 Antigravity、Claude Code 和 Codex 的实时配额。"
-                  : "Querying live telemetry from Antigravity, Claude Code, and Codex in the background."}
+                {t("ui.querying_live_telemetry_from_antigravity_76541a", "Querying live telemetry from Antigravity, Claude Code, and Codex in the background.")}
               </p>
             </div>
           </CardContent>
@@ -719,9 +717,7 @@ export function OverviewView({
                   : "No active providers matching the current filter."}
               </p>
               <p className="mt-1 text-xs text-[var(--app-text-tertiary)]">
-                {isZh
-                  ? "点击右上角「自定义」切换显示项，或在 Connections / Settings 中连接服务商。"
-                  : "Click Customize above to toggle visibility, or connect credentials in Connections / Settings."}
+                {t("ui.click_customize_above_to_toggle_visibili_fc9259", "Click Customize above to toggle visibility, or connect credentials in Connections / Settings.")}
               </p>
             </div>
           ) : (
@@ -1027,7 +1023,7 @@ export function OverviewView({
                       </span>
                       {hasCreditsTag && (
                         <span className="shrink-0 rounded-full border border-[var(--app-border-strong)] bg-[var(--app-raised)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--app-text-muted)]">
-                          +credits
+                          {t("ui.credits", "+credits")}
                         </span>
                       )}
                       <span
@@ -1251,7 +1247,7 @@ export function OverviewView({
                       <div className="min-w-0 truncate text-sm font-semibold text-[var(--app-text)]">
                         {meta.shortName}{" "}
                         <span className="font-normal text-[var(--app-text-tertiary)]">
-                          · Pool ({groupSnaps.length} {isZh ? "账号" : "accounts"})
+                          {t("ui.pool_4e09f4", "· Pool (")}{groupSnaps.length} {isZh ? "账号" : "accounts"})
                         </span>
                       </div>
                       <span
@@ -1284,7 +1280,7 @@ export function OverviewView({
                     <div className="mt-3">
                       <div className="mb-1.5 flex items-baseline gap-2 tabular-nums">
                         <span className="text-[13px] font-semibold text-[var(--app-text)]">
-                          {isZh ? "Pool 汇总" : "Pooled Quota"}
+                          {t("ui.pooled_quota_2b5188", "Pooled Quota")}
                         </span>
                         <span className="text-xs text-[var(--app-text-tertiary)]">
                           {isZh
@@ -1406,7 +1402,7 @@ export function OverviewView({
           <CardContent className="p-4">
             <div className="flex items-center gap-2 text-xs">
               <CircleDollarSign className="h-4 w-4 text-[var(--app-text-muted)]" />
-              <span className="font-semibold text-[var(--app-text)]">Spending</span>
+              <span className="font-semibold text-[var(--app-text)]">{t("ui.spending", "Spending")}</span>
               <div
                 role="group"
                 aria-label={isZh ? "消费统计周期" : "Spending period"}
@@ -1488,15 +1484,13 @@ export function OverviewView({
                   className="mt-2 text-xs text-[var(--app-text-muted)] tabular-nums"
                   title={`${spendingTokens.toLocaleString()} tokens`}
                 >
-                  {spendingCompactTokens} tokens · {spendingCacheHitPercent}%{" "}
+                  {spendingCompactTokens} {t("ui.tokens_453977", "tokens ·")} {spendingCacheHitPercent}%{" "}
                   {isZh ? "来自缓存" : "from cache"}
                 </div>
               </>
             ) : (
               <div className="mt-2 text-xs text-[var(--app-text-tertiary)]">
-                {isZh
-                  ? "在 Usage 页面开启本地 agent 日志统计后显示 API 等价估算。"
-                  : "Enable local agent tracking in Usage to see API-equivalent token spend."}
+                {t("ui.enable_local_agent_tracking_in_usage_to__e5f3f4", "Enable local agent tracking in Usage to see API-equivalent token spend.")}
               </div>
             )}
             <div className="mt-1.5 text-[11px] text-[var(--app-text-tertiary)]">
@@ -1511,7 +1505,7 @@ export function OverviewView({
           <CardContent className="p-4">
             <div className="mb-1 flex items-center gap-2 text-xs">
               <Activity className="h-4 w-4 text-[var(--q-claude)]" />
-              <span className="font-semibold text-[var(--app-text)]">Now</span>
+              <span className="font-semibold text-[var(--app-text)]">{t("ui.now_e3b820", "Now")}</span>
               {agentUsage && agentUsage.live.length > 0 && (
                 <span className="ml-auto h-2 w-2 rounded-full bg-[var(--q-claude)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--q-claude)_25%,transparent)]" />
               )}
@@ -1538,7 +1532,7 @@ export function OverviewView({
                           {session.project || session.provider}
                         </div>
                         <div className="truncate text-[11px] text-[var(--app-text-tertiary)] tabular-nums">
-                          {session.model} · {tok.toLocaleString()} tokens
+                          {session.model} · {tok.toLocaleString()} {t("ui.tokens", "tokens")}
                           {session.estimatedUsd != null
                             ? ` · $${session.estimatedUsd.toFixed(2)}`
                             : ""}
@@ -1553,9 +1547,7 @@ export function OverviewView({
               </div>
             ) : (
               <div className="py-5 text-xs text-[var(--app-text-tertiary)]">
-                {isZh
-                  ? "当前没有活跃的本地 agent 会话。"
-                  : "No active local agent sessions right now."}
+                {t("ui.no_active_local_agent_sessions_right_now_758e59", "No active local agent sessions right now.")}
               </div>
             )}
           </CardContent>
@@ -1672,9 +1664,7 @@ export function OverviewView({
                   <span>{isZh ? "自定义显示卡片" : "Customize Visible Cards"}</span>
                 </h3>
                 <p className="mt-0.5 text-xs text-[var(--app-text-muted)]">
-                  {isZh
-                    ? "选择在 Overview 中展示的 AI 订阅或钱包。"
-                    : "Choose which AI providers to display on your dashboard overview."}
+                  {t("ui.choose_which_ai_providers_to_display_on__9b491b", "Choose which AI providers to display on your dashboard overview.")}
                 </p>
               </div>
               <button
@@ -1705,7 +1695,7 @@ export function OverviewView({
                           <span>{p.name}</span>
                           {isConfigured && (
                             <span className="rounded border border-emerald-500/20 bg-emerald-500/10 px-1.5 text-[10px] text-[var(--ok)]">
-                              Active
+                              {t("ui.active", "Active")}
                             </span>
                           )}
                         </div>

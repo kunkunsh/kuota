@@ -15,6 +15,7 @@ import {
   type QuotaSnapshot,
 } from "@kuota/core";
 import { Search, RefreshCw, Bell, ExternalLink, Calendar } from "lucide-react";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface IslandViewProps {
   snapshots: readonly QuotaSnapshot[];
@@ -42,6 +43,7 @@ export function LauncherActions({
   onRefresh,
   onNavigate,
 }: LauncherActionsProps) {
+  const { t } = useI18n();
   return (
     <div className="col-span-5 p-3 space-y-1.5 text-xs">
       <div className="flex items-center justify-between p-2 rounded-xl bg-emerald-950/40 border border-emerald-800/40 text-emerald-300">
@@ -58,7 +60,7 @@ export function LauncherActions({
       >
         <div className="flex items-center space-x-2">
           <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-          <span>Open full dashboard</span>
+          <span>{t("ui.open_full_dashboard", "Open full dashboard")}</span>
         </div>
         <AppleKeyCombo keys={["⌘", "↵"]} />
       </button>
@@ -72,7 +74,7 @@ export function LauncherActions({
       >
         <div className="flex items-center space-x-2">
           <RefreshCw className="w-3.5 h-3.5 text-zinc-400" />
-          <span>Refresh</span>
+          <span>{t("ui.refresh", "Refresh")}</span>
         </div>
         <AppleKeyCombo keys={["⌘", "R"]} />
       </button>
@@ -84,7 +86,7 @@ export function LauncherActions({
       >
         <div className="flex items-center space-x-2">
           <Bell className="w-3.5 h-3.5 text-zinc-400" />
-          <span>Set alerts</span>
+          <span>{t("ui.set_alerts", "Set alerts")}</span>
         </div>
         <AppleKeyCombo keys={["⌘", "A"]} />
       </button>
@@ -100,6 +102,7 @@ export function IslandView({
   onNavigate,
   mode = "launcher",
 }: IslandViewProps) {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = React.useState<"launcher" | "island">(mode);
 
   const liveSnapshots = snapshots.filter(
@@ -119,7 +122,7 @@ export function IslandView({
         <div className="flex items-center space-x-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-xs font-semibold tracking-tight text-zinc-200">
-            Kuota Compact Surfaces
+            {t("ui.kuota_compact_surfaces", "Kuota Compact Surfaces")}
           </span>
         </div>
         <div className="flex rounded-lg bg-zinc-900 border border-zinc-800 p-0.5 text-[11px]">
@@ -132,7 +135,7 @@ export function IslandView({
             }`}
             onClick={() => setActiveTab("launcher")}
           >
-            (A) Kunkun Launcher
+            {t("ui.a_kunkun_launcher", "(A) Kunkun Launcher")}
           </button>
           <button
             type="button"
@@ -143,7 +146,7 @@ export function IslandView({
             }`}
             onClick={() => setActiveTab("island")}
           >
-            (B) Menu Bar / Island
+            {t("ui.b_menu_bar_island", "(B) Menu Bar / Island")}
           </button>
         </div>
       </div>
@@ -173,15 +176,15 @@ export function IslandView({
             {/* Right Preview Panel */}
             <div className="col-span-7 p-3.5 space-y-3 bg-zinc-950/30">
               <div className="flex items-center space-x-2 pb-1 border-b border-zinc-800/60">
-                <span className="text-xs font-semibold text-zinc-200">AI Quota &amp; Wallets</span>
-                <span className="text-[10px] text-zinc-500">Live pacing &amp; balances</span>
+                <span className="text-xs font-semibold text-zinc-200">{t("ui.ai_quota_wallets", "AI Quota & Wallets")}</span>
+                <span className="text-[10px] text-zinc-500">{t("ui.live_pacing_balances", "Live pacing & balances")}</span>
               </div>
 
               {/* Provider Preview Rows */}
               <div className="space-y-2.5">
                 {liveSnapshots.length === 0 ? (
                   <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-[11px] text-zinc-400">
-                    No live provider telemetry available yet. Click Refresh to probe local sources.
+                    {t("ui.no_live_provider_telemetry_available_yet", "No live provider telemetry available yet. Click Refresh to probe local sources.")}
                   </div>
                 ) : (
                   liveSnapshots.map((s) => {
@@ -209,8 +212,8 @@ export function IslandView({
                             </span>
                           </div>
                           <div className="text-[10px] text-zinc-500 flex items-center justify-between">
-                            <span>Prepaid Wallet</span>
-                            <span>{b.currency} balance</span>
+                            <span>{t("ui.prepaid_wallet", "Prepaid Wallet")}</span>
+                            <span>{b.currency} {t("ui.balance", "balance")}</span>
                           </div>
                         </div>
                       );
@@ -242,7 +245,7 @@ export function IslandView({
                           </span>
                         </div>
                         <div className="text-[10px] text-zinc-400">
-                          {main.windowId} · Resets in{" "}
+                          {main.windowId} {t("ui.resets_in", "· Resets in")}{" "}
                           {reset ? formatRemainingDuration(reset.getTime() - now.getTime()) : "unknown"}
                         </div>
                         <PacedProgress
@@ -264,8 +267,8 @@ export function IslandView({
               <div className="flex items-center space-x-2 p-2 rounded-lg bg-zinc-900/80 border border-zinc-800 text-[10px] text-zinc-300">
                 <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 <span>
-                  Telemetry active ·{" "}
-                  <strong className="text-emerald-400">Verified local &amp; API probes</strong>
+                  {t("ui.telemetry_active", "Telemetry active ·")}{" "}
+                  <strong className="text-emerald-400">{t("ui.verified_local_api_probes", "Verified local & API probes")}</strong>
                 </span>
               </div>
             </div>
@@ -276,22 +279,22 @@ export function IslandView({
         <div className="bg-[#0c0c0e] border border-zinc-800 rounded-3xl p-4 shadow-2xl space-y-3.5">
           <div className="flex items-center justify-between text-xs pb-1 border-b border-zinc-800/60">
             <div className="flex items-center space-x-2">
-              <span className="font-semibold text-zinc-200">Today ▾</span>
+              <span className="font-semibold text-zinc-200">{t("ui.today", "Today ▾")}</span>
               {aggregate && aggregate.status !== "insufficient" && aggregate.members.length > 0 && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-800/40 font-mono">
                   {aggregate.approximate ? "≈" : ""}
-                  {Math.round(aggregate.remaining * 100)}% agg
+                  {Math.round(aggregate.remaining * 100)}{t("ui.agg", "% agg")}
                 </span>
               )}
             </div>
-            <span className="text-[10px] text-zinc-400">HUD Glance</span>
+            <span className="text-[10px] text-zinc-400">{t("ui.hud_glance", "HUD Glance")}</span>
           </div>
 
           {liveSnapshots.length === 0 ? (
             <div className="p-4 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-center space-y-1.5">
-              <div className="text-xs font-medium text-zinc-300">No live snapshots available</div>
+              <div className="text-xs font-medium text-zinc-300">{t("ui.no_live_snapshots_available", "No live snapshots available")}</div>
               <div className="text-[11px] text-zinc-500">
-                Connect a provider or trigger a refresh to view live HUD telemetry.
+                {t("ui.connect_a_provider_or_trigger_a_refresh_", "Connect a provider or trigger a refresh to view live HUD telemetry.")}
               </div>
             </div>
           ) : (
@@ -328,13 +331,13 @@ export function IslandView({
                             {meta.shortName}
                           </span>
                         </div>
-                        <span className="text-[10px] text-zinc-500 shrink-0">Wallet</span>
+                        <span className="text-[10px] text-zinc-500 shrink-0">{t("ui.wallet", "Wallet")}</span>
                       </div>
                       <div className="flex items-baseline space-x-1.5 pt-0.5">
                         <span className="text-base font-extrabold text-zinc-100 font-mono">
                           {formatCurrencyAmount(b.totalBalance, b.currency)}
                         </span>
-                        <span className="text-[10px] text-zinc-500">{b.currency} available</span>
+                        <span className="text-[10px] text-zinc-500">{b.currency} {t("ui.available", "available")}</span>
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-zinc-800/80 overflow-hidden flex space-x-0.5">
                         <div
@@ -428,7 +431,7 @@ export function IslandView({
               className="text-xs text-indigo-400 hover:text-indigo-300 font-medium inline-flex items-center space-x-1.5 cursor-pointer"
               onClick={onOpenDashboard ?? (() => onNavigate?.("/overview"))}
             >
-              <span>Open Kuota Dashboard</span>
+              <span>{t("ui.open_kuota_dashboard", "Open Kuota Dashboard")}</span>
               <AppleKeyCombo keys={["⌘", "K"]} />
             </button>
           </div>

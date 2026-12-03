@@ -92,7 +92,7 @@ export function AggregateBar({
   className,
 }: AggregateBarProps) {
   const { resolvedTheme } = useTheme();
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const [open, setOpen] = React.useState(false);
   const [hoveredZone, setHoveredZone] = React.useState(false);
   const [hoveredProviderId, setHoveredProviderId] = React.useState<string | null>(null);
@@ -192,7 +192,7 @@ export function AggregateBar({
           "rounded-[14px] border border-[var(--app-border)] bg-[var(--app-surface)] p-4",
           className,
         )}
-        aria-label="AI Quota Aggregate"
+        aria-label={t("ui.ai_quota_aggregate", "AI Quota Aggregate")}
       >
         <div className="flex items-center justify-between gap-3">
           <div>

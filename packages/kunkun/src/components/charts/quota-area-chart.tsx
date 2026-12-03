@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cn } from "../../lib/utils.js";
 import type { QuotaForecastV1, QuotaHistoryEventV1 } from "@kuota/core";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface QuotaAreaChartProps {
   observations: readonly QuotaHistoryEventV1[];
@@ -15,6 +16,7 @@ export function QuotaAreaChart({
   className,
   height = 180,
 }: QuotaAreaChartProps) {
+  const { t } = useI18n();
   const measurable = observations
     .filter((o) => o.usedPercent !== null && Number.isFinite(o.usedPercent))
     .sort((a, b) => a.observedAt.localeCompare(b.observedAt));
@@ -28,7 +30,7 @@ export function QuotaAreaChart({
         )}
         style={{ height }}
       >
-        No historical points collected yet · run `kuota collect --once`
+        {t("ui.no_historical_points_collected_yet_run_k", "No historical points collected yet · run `kuota collect --once`")}
       </div>
     );
   }
@@ -178,19 +180,19 @@ export function QuotaAreaChart({
         <div className="flex items-center space-x-4">
           <span className="flex items-center space-x-1.5">
             <span className="inline-block w-2.5 h-0.5 bg-emerald-500 rounded" />
-            <span>Observed usage</span>
+            <span>{t("ui.observed_usage", "Observed usage")}</span>
           </span>
           {forecastPath && (
             <span className="flex items-center space-x-1.5">
               <span className="inline-block w-2.5 h-0.5 border-t border-dashed border-amber-500" />
-              <span>Projected trend</span>
+              <span>{t("ui.projected_trend", "Projected trend")}</span>
             </span>
           )}
         </div>
 
         {forecast && (
           <div className="text-[10px]">
-            Confidence:{" "}
+            {t("ui.confidence", "Confidence:")}{" "}
             <span
               className={cn(
                 "font-semibold uppercase tracking-wider",

@@ -14,6 +14,7 @@ import { Badge } from "../ui/badge.js";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { invokeTauri, isTauri } from "../../lib/tauri.js";
+import { useI18n } from "../../lib/i18n.js";
 
 export interface BenchmarksViewProps {
   snapshots?: readonly QuotaSnapshot[];
@@ -41,6 +42,7 @@ function tierBadgeVariant(tier: "S" | "A" | "B"): "success" | "default" | "outli
 }
 
 export function BenchmarksView({ snapshots = [], agentUsage = null }: BenchmarksViewProps) {
+  const { t } = useI18n();
   const [durabilityState, setDurabilityState] = React.useState<DurabilityLoadState>({
     status: "loading",
   });
@@ -144,31 +146,27 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
       <div className="flex flex-col space-y-1">
         <div className="flex items-center space-x-2">
           <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
-            Local Benchmarks &amp; Capability Catalog
+            {t("ui.local_benchmarks_capability_catalog", "Local Benchmarks & Capability Catalog")}
           </h2>
           <Badge
             variant="outline"
             className="flex items-center space-x-1 text-slate-700 dark:text-zinc-300 border-slate-300 dark:border-zinc-700 bg-slate-100 dark:bg-zinc-800"
           >
             <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-            <span>k ≥ 50 Anonymity</span>
+            <span>{t("ui.k_50_anonymity", "k ≥ 50 Anonymity")}</span>
           </Badge>
         </div>
         <p className="text-xs text-slate-500 dark:text-zinc-400">
-          Local capability normalization, measured checkpoint throughput, and reference model
-          weights from <code className="font-mono">@kuota/core</code>.
+          {t("ui.local_capability_normalization_measured_", "Local capability normalization, measured checkpoint throughput, and reference model weights from")} <code className="font-mono">@kuota/core</code>.
         </p>
       </div>
 
       <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900/30 p-4 space-y-2 text-xs text-slate-600 dark:text-zinc-400">
         <div className="font-semibold text-slate-900 dark:text-zinc-200">
-          K-Anonymity &amp; Suppression Policy
+          {t("ui.k_anonymity_suppression_policy", "K-Anonymity & Suppression Policy")}
         </div>
         <p>
-          Cohort metrics are only displayed when at least 50 independent subscribers have
-          voluntarily contributed comparable workload data. No raw traces, device identifiers, or
-          individual user points are published. Until community cohorts are active, all benchmarks
-          below reflect your own local telemetry only.
+          {t("ui.cohort_metrics_are_only_displayed_when_a", "Cohort metrics are only displayed when at least 50 independent subscribers have voluntarily contributed comparable workload data. No raw traces, device identifiers, or individual user points are published. Until community cohorts are active, all benchmarks below reflect your own local telemetry only.")}
         </p>
       </div>
 
@@ -179,7 +177,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
             <CardTitle className="text-sm font-semibold flex items-center justify-between text-slate-900 dark:text-zinc-100">
               <span className="flex items-center space-x-2">
                 <Activity className="w-4 h-4 text-emerald-500" />
-                <span>Local 7-Day Agent Throughput</span>
+                <span>{t("ui.local_7_day_agent_throughput", "Local 7-Day Agent Throughput")}</span>
               </span>
               <Badge variant={weekSummary && weekSummary.totals.recordCount > 0 ? "success" : "outline"}>
                 {weekSummary && weekSummary.totals.recordCount > 0
@@ -188,8 +186,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
               </Badge>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Observed from local agent usage logs ({activeSnapshots.length} active provider
-              snapshot{activeSnapshots.length === 1 ? "" : "s"}).
+              {t("ui.observed_from_local_agent_usage_logs", "Observed from local agent usage logs (")}{activeSnapshots.length} {t("ui.active_provider_snapshot", "active provider snapshot")}{activeSnapshots.length === 1 ? "" : "s"}).
             </CardDescription>
           </CardHeader>
           <CardContent className="text-xs space-y-3">
@@ -198,7 +195,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="rounded-lg bg-slate-100 dark:bg-zinc-900/60 p-3 border border-slate-200 dark:border-zinc-800">
                     <div className="text-[10px] text-slate-500 dark:text-zinc-500 uppercase font-semibold">
-                      Raw Tokens (7d)
+                      {t("ui.raw_tokens_7d", "Raw Tokens (7d)")}
                     </div>
                     <div className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-1 tabular-nums">
                       {formatTokens(weekTokensTotal)}
@@ -206,7 +203,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
                   </div>
                   <div className="rounded-lg bg-slate-100 dark:bg-zinc-900/60 p-3 border border-slate-200 dark:border-zinc-800">
                     <div className="text-[10px] text-slate-500 dark:text-zinc-500 uppercase font-semibold">
-                      Sol-Eq Output
+                      {t("ui.sol_eq_output", "Sol-Eq Output")}
                     </div>
                     <div className="text-base font-bold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
                       {formatTokens(weekCapability?.solEquivalent.output)}
@@ -214,7 +211,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
                   </div>
                   <div className="rounded-lg bg-slate-100 dark:bg-zinc-900/60 p-3 border border-slate-200 dark:border-zinc-800">
                     <div className="text-[10px] text-slate-500 dark:text-zinc-500 uppercase font-semibold">
-                      Tier S+A Output
+                      {t("ui.tier_s_a_output", "Tier S+A Output")}
                     </div>
                     <div className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-1 tabular-nums">
                       {formatTokens(weekCapability?.tierSA.output)}
@@ -223,7 +220,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
                 </div>
                 {weekSummary.models.length > 0 && (
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Top models:{" "}
+                    {t("ui.top_models", "Top models:")}{" "}
                     {weekSummary.models
                       .slice(0, 3)
                       .map((m) => `${m.name} (${m.sharePercent.toFixed(0)}%)`)
@@ -233,8 +230,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
               </>
             ) : (
               <p className="text-slate-500 dark:text-zinc-400">
-                No local agent usage records observed yet. Enable local agent tracking under Usage
-                &amp; Value to compute Sol-equivalent throughput.
+                {t("ui.no_local_agent_usage_records_observed_ye", "No local agent usage records observed yet. Enable local agent tracking under Usage & Value to compute Sol-equivalent throughput.")}
               </p>
             )}
           </CardContent>
@@ -246,7 +242,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
             <CardTitle className="text-sm font-semibold flex items-center justify-between text-slate-900 dark:text-zinc-100">
               <span className="flex items-center space-x-2">
                 <BarChart3 className="w-4 h-4 text-sky-500" />
-                <span>Measured Durability &amp; Checkpoints</span>
+                <span>{t("ui.measured_durability_checkpoints", "Measured Durability & Checkpoints")}</span>
               </span>
               <Badge
                 variant={
@@ -261,14 +257,13 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
               </Badge>
             </CardTitle>
             <CardDescription className="text-slate-500 dark:text-zinc-400">
-              Real 100%-epoch capacity estimates from your local durability report &amp; checkpoint
-              ledger.
+              {t("ui.real_100_epoch_capacity_estimates_from_y", "Real 100%-epoch capacity estimates from your local durability report & checkpoint ledger.")}
             </CardDescription>
           </CardHeader>
           <CardContent className="text-xs space-y-2.5">
             {durabilityState.status === "loading" && !checkpointsLoaded ? (
               <p className="text-slate-500 dark:text-zinc-400">
-                Loading local durability &amp; checkpoint measurements…
+                {t("ui.loading_local_durability_checkpoint_meas", "Loading local durability & checkpoint measurements…")}
               </p>
             ) : estimatedCheckpoints.length > 0 ? (
               <div className="space-y-2">
@@ -284,16 +279,16 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
                           {getProviderMeta(cp.provider).shortName} ({cp.pool})
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-zinc-400">
-                          {cp.checkpointAt.slice(0, 10)} · {cp.confidence.level} confidence
+                          {cp.checkpointAt.slice(0, 10)} · {cp.confidence.level} {t("ui.confidence_016568", "confidence")}
                         </div>
                       </div>
                     </div>
                     <div className="text-right font-mono">
                       <div className="font-bold text-emerald-600 dark:text-emerald-400">
-                        {formatTokens(cp.estimatedWeekly100Pct?.solEq.output)} Sol-eq out
+                        {formatTokens(cp.estimatedWeekly100Pct?.solEq.output)} {t("ui.sol_eq_out", "Sol-eq out")}
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-zinc-400">
-                        {formatTokens(cp.estimatedWeekly100Pct?.raw.output)} raw out
+                        {formatTokens(cp.estimatedWeekly100Pct?.raw.output)} {t("ui.raw_out", "raw out")}
                       </div>
                     </div>
                   </div>
@@ -313,19 +308,19 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
                           {getProviderMeta(w.provider).shortName} ({w.windowId})
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-zinc-400">
-                          {w.confidence} confidence · {w.usedPercent.toFixed(0)}% used
+                          {w.confidence} {t("ui.confidence_cc8a33", "confidence ·")} {w.usedPercent.toFixed(0)}{t("ui.used", "% used")}
                         </div>
                       </div>
                     </div>
                     <div className="text-right font-mono">
                       <div className="font-bold text-slate-900 dark:text-zinc-100">
-                        {formatTokens(w.projectedWeeklyTokens?.output)} out / 100%
+                        {formatTokens(w.projectedWeeklyTokens?.output)} {t("ui.out_100", "out / 100%")}
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-zinc-400">
                         {formatTokens(
                           w.observedInterval.weeklyCapacityCapability?.solEquivalent.output,
                         )}{" "}
-                        Sol-eq
+                        {t("ui.sol_eq", "Sol-eq")}
                       </div>
                     </div>
                   </div>
@@ -333,8 +328,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
               </div>
             ) : (
               <p className="text-slate-500 dark:text-zinc-400">
-                No local durability or checkpoint data recorded yet. Collect quota history and
-                session usage to benchmark your own 100% weekly capacity.
+                {t("ui.no_local_durability_or_checkpoint_data_r", "No local durability or checkpoint data recorded yet. Collect quota history and session usage to benchmark your own 100% weekly capacity.")}
               </p>
             )}
           </CardContent>
@@ -347,7 +341,7 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-sm font-semibold flex items-center space-x-2 text-slate-900 dark:text-zinc-100">
               <Cpu className="w-4 h-4 text-indigo-500" />
-              <span>Model Capability Catalog (v{CAPABILITY_CATALOG.version})</span>
+              <span>{t("ui.model_capability_catalog_v", "Model Capability Catalog (v")}{CAPABILITY_CATALOG.version})</span>
             </CardTitle>
             <div className="flex items-center gap-1.5 text-[10px]">
               {Object.entries(CAPABILITY_CATALOG.tierLabels).map(([tier, label]) => (
@@ -358,8 +352,8 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
             </div>
           </div>
           <CardDescription className="text-slate-500 dark:text-zinc-400">
-            {CAPABILITY_CATALOG.basis} {CAPABILITY_CATALOG.benchmarks.label} (Intelligence v
-            {CAPABILITY_CATALOG.benchmarks.intelligenceVersion}, Coding v
+            {CAPABILITY_CATALOG.basis} {CAPABILITY_CATALOG.benchmarks.label} {t("ui.intelligence_v", "(Intelligence v")}
+            {CAPABILITY_CATALOG.benchmarks.intelligenceVersion}{t("ui.coding_v", ", Coding v")}
             {CAPABILITY_CATALOG.benchmarks.codingVersion}).
           </CardDescription>
         </CardHeader>
@@ -369,19 +363,19 @@ export function BenchmarksView({ snapshots = [], agentUsage = null }: Benchmarks
               <TableHeader>
                 <TableRow className="border-slate-200 dark:border-zinc-800">
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Model
+                    {t("ui.model", "Model")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                    Tier
+                    {t("ui.tier", "Tier")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium text-right">
-                    Sol-Eq Weight
+                    {t("ui.sol_eq_weight", "Sol-Eq Weight")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium text-right">
-                    AA Intelligence
+                    {t("ui.aa_intelligence", "AA Intelligence")}
                   </TableHead>
                   <TableHead className="text-slate-600 dark:text-zinc-400 font-medium text-right">
-                    AA Coding
+                    {t("ui.aa_coding", "AA Coding")}
                   </TableHead>
                 </TableRow>
               </TableHeader>

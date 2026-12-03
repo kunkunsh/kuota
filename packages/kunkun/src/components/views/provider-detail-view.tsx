@@ -12,6 +12,7 @@ import {
 } from "@kuota/core";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { Wallet, ShieldCheck } from "lucide-react";
+import { useI18n } from "../../lib/i18n.js";
 
 export function ProviderDetailView({
   snapshots,
@@ -22,6 +23,7 @@ export function ProviderDetailView({
   selectedId?: string;
   onSelectProvider?: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const [activeId, setActiveId] = React.useState<string>(() => {
     return propSelectedId ?? snapshots[0]?.provider ?? "codex";
   });
@@ -49,10 +51,10 @@ export function ProviderDetailView({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex flex-col space-y-1">
           <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-zinc-100">
-            Provider Detail: {meta.name}
+            {t("ui.provider_detail", "Provider Detail:")} {meta.name}
           </h2>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
-            Rate limits, reset semantics, and financial wallet balance telemetry.
+            {t("ui.rate_limits_reset_semantics_and_financia", "Rate limits, reset semantics, and financial wallet balance telemetry.")}
           </p>
         </div>
 
@@ -89,10 +91,10 @@ export function ProviderDetailView({
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold flex items-center space-x-2">
                     <Wallet className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-                    <span>Prepaid Credit &amp; Wallet Balances</span>
+                    <span>{t("ui.prepaid_credit_wallet_balances", "Prepaid Credit & Wallet Balances")}</span>
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-                    Current funds, cash vs granted credit breakdown, and usage limits.
+                    {t("ui.current_funds_cash_vs_granted_credit_bre", "Current funds, cash vs granted credit breakdown, and usage limits.")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -100,22 +102,22 @@ export function ProviderDetailView({
                     <TableHeader>
                       <TableRow className="border-slate-200 dark:border-zinc-800">
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Currency
+                          {t("ui.currency", "Currency")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Total Balance
+                          {t("ui.total_balance", "Total Balance")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Paid Cash
+                          {t("ui.paid_cash", "Paid Cash")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Granted
+                          {t("ui.granted", "Granted")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Usage
+                          {t("ui.usage", "Usage")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium text-right">
-                          Limit
+                          {t("ui.limit", "Limit")}
                         </TableHead>
                       </TableRow>
                     </TableHeader>
@@ -159,10 +161,10 @@ export function ProviderDetailView({
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-semibold flex items-center space-x-2">
                     <ProviderIcon provider={snapshot.provider} size={18} />
-                    <span>{meta.name} Quota Windows</span>
+                    <span>{meta.name} {t("ui.quota_windows", "Quota Windows")}</span>
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-                    Detailed percentage utilization and cycle reset boundaries.
+                    {t("ui.detailed_percentage_utilization_and_cycl", "Detailed percentage utilization and cycle reset boundaries.")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -170,19 +172,19 @@ export function ProviderDetailView({
                     <TableHeader>
                       <TableRow className="border-slate-200 dark:border-zinc-800">
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Window ID
+                          {t("ui.window_id", "Window ID")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Used %
+                          {t("ui.used_851951", "Used %")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Remaining %
+                          {t("ui.remaining", "Remaining %")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Reset At
+                          {t("ui.reset_at", "Reset At")}
                         </TableHead>
                         <TableHead className="text-slate-600 dark:text-zinc-400 font-medium">
-                          Progress
+                          {t("ui.progress", "Progress")}
                         </TableHead>
                       </TableRow>
                     </TableHeader>
@@ -243,15 +245,15 @@ export function ProviderDetailView({
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-semibold flex items-center space-x-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-                <span>Provenance &amp; Diagnostics</span>
+                <span>{t("ui.provenance_diagnostics", "Provenance & Diagnostics")}</span>
               </CardTitle>
               <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-                Technical acquisition details &amp; probe parameters
+                {t("ui.technical_acquisition_details_probe_para", "Technical acquisition details & probe parameters")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 text-xs">
               <div className="flex items-center justify-between py-1.5 border-b border-slate-200 dark:border-zinc-800">
-                <span className="text-slate-500 dark:text-zinc-400">Status</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.status", "Status")}</span>
                 <Badge
                   variant="outline"
                   className={
@@ -264,31 +266,31 @@ export function ProviderDetailView({
                 </Badge>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-slate-200 dark:border-zinc-800">
-                <span className="text-slate-500 dark:text-zinc-400">Category</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.category", "Category")}</span>
                 <span className="text-slate-800 dark:text-zinc-300 font-medium capitalize">
                   {meta.category.replace("_", " ")}
                 </span>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-slate-200 dark:border-zinc-800">
-                <span className="text-slate-500 dark:text-zinc-400">Billing Model</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.billing_model", "Billing Model")}</span>
                 <span className="text-slate-800 dark:text-zinc-300 capitalize">
                   {meta.billingModel}
                 </span>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-slate-200 dark:border-zinc-800">
-                <span className="text-slate-500 dark:text-zinc-400">Source Method</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.source_method", "Source Method")}</span>
                 <span className="font-mono text-[11px] text-slate-800 dark:text-zinc-300">
                   {snapshot.source}
                 </span>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-slate-200 dark:border-zinc-800">
-                <span className="text-slate-500 dark:text-zinc-400">Observed At</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.observed_at", "Observed At")}</span>
                 <span className="text-slate-800 dark:text-zinc-300">
                   {new Date(snapshot.fetchedAt).toLocaleTimeString()}
                 </span>
               </div>
               <div className="flex items-center justify-between py-1.5">
-                <span className="text-slate-500 dark:text-zinc-400">Error Code</span>
+                <span className="text-slate-500 dark:text-zinc-400">{t("ui.error_code", "Error Code")}</span>
                 <span className="text-slate-800 dark:text-zinc-300 font-mono">
                   {snapshot.errorCode ?? "None"}
                 </span>

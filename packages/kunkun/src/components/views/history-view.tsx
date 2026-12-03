@@ -13,6 +13,7 @@ import { AnimatedCodeBlock } from "../ui/animated-code-block.js";
 import { DropdownSelect } from "../ui/dropdown-select.js";
 import { ProviderIcon } from "../ui/provider-icon.js";
 import { TrendingUp, Clock, Layers, AlertTriangle, FileCode, X, Activity } from "lucide-react";
+import { useI18n } from "../../lib/i18n.js";
 
 export type HistoryRange = "7d" | "14d" | "30d";
 export type HistoryForecastMode = "all-window" | "recent-activity";
@@ -36,6 +37,7 @@ export function HistoryView({
   onModeChange,
   onQueryChange,
 }: HistoryViewProps) {
+  const { t } = useI18n();
   // Derive list of all providers present in events plus full catalog
   const presentProviders = Array.from(new Set(events.map((e) => e.provider))).filter(Boolean);
   const allProviderIds = Array.from(
@@ -296,14 +298,14 @@ export function HistoryView({
       <div className="flex flex-col space-y-3 pb-3 border-b border-slate-200 dark:border-zinc-800">
         <div>
           <div className="text-xs text-slate-400 dark:text-zinc-500 font-medium">
-            Kuota / Analytics /{" "}
-            <span className="text-slate-700 dark:text-zinc-300">History & Forecast</span>
+            {t("ui.kuota_analytics", "Kuota / Analytics /")}{" "}
+            <span className="text-slate-700 dark:text-zinc-300">{t("ui.history_forecast", "History & Forecast")}</span>
           </div>
           <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-zinc-100 mt-1">
-            History & Forecast
+            {t("ui.history_forecast", "History & Forecast")}
           </h2>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
-            Immutable snapshot log telemetry, linear pacing benchmarks, and regression forecasts.
+            {t("ui.immutable_snapshot_log_telemetry_linear_", "Immutable snapshot log telemetry, linear pacing benchmarks, and regression forecasts.")}
           </p>
         </div>
 
@@ -340,7 +342,7 @@ export function HistoryView({
                       value: w,
                       label: w,
                     }))
-                  : [{ value: "", label: "No recorded windows" }]
+                  : [{ value: "", label: t("ui.no_recorded_windows_208f0c", "No recorded windows") }]
               }
             />
 
@@ -351,9 +353,9 @@ export function HistoryView({
               onChange={handleRangeChange}
               popoverWidth="min-w-[160px]"
               options={[
-                { value: "7d", label: "Last 7 days" },
-                { value: "14d", label: "Last 14 days" },
-                { value: "30d", label: "Last 30 days" },
+                { value: "7d", label: t("ui.last_7_days_df833f", "Last 7 days") },
+                { value: "14d", label: t("ui.last_14_days_73fccb", "Last 14 days") },
+                { value: "30d", label: t("ui.last_30_days_6b3298", "Last 30 days") },
               ]}
             />
 
@@ -364,8 +366,8 @@ export function HistoryView({
               onChange={handleModeChange}
               popoverWidth="min-w-[250px]"
               options={[
-                { value: "all-window", label: "All-window (full epoch)" },
-                { value: "recent-activity", label: "Recent activity (48h)" },
+                { value: "all-window", label: t("ui.all_window_full_epoch_91965c", "All-window (full epoch)") },
+                { value: "recent-activity", label: t("ui.recent_activity_48h_a489ac", "Recent activity (48h)") },
               ]}
             />
           </div>
@@ -374,7 +376,7 @@ export function HistoryView({
             <span
               className={`w-2 h-2 rounded-full ${latestEvent ? "bg-emerald-400 animate-pulse" : "bg-slate-400 dark:bg-zinc-600"}`}
             />
-            <span className="text-slate-700 dark:text-zinc-300 font-medium">Last observation:</span>
+            <span className="text-slate-700 dark:text-zinc-300 font-medium">{t("ui.last_observation", "Last observation:")}</span>
             <span className="text-slate-500 dark:text-zinc-400">
               {latestEvent
                 ? `${new Date(latestEvent.observedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${new Date(latestEvent.observedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · ${latestEvent.usedPercent}% used`
@@ -392,12 +394,11 @@ export function HistoryView({
             <div className="flex items-center justify-between">
               <div>
                 <CardTitle className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Quota Usage — History & Forecast
+                  {t("ui.quota_usage_history_forecast", "Quota Usage — History & Forecast")}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
                   {providerDisplayName}
-                  {windowId ? ` (${windowId})` : ""}. Real immutable measurements from local JSONL
-                  journal. Forecast model: {mode}.
+                  {windowId ? ` (${windowId})` : ""}{t("ui.real_immutable_measurements_from_local_j", ". Real immutable measurements from local JSONL journal. Forecast model:")} {mode}.
                 </CardDescription>
               </div>
             </div>
@@ -452,7 +453,7 @@ export function HistoryView({
                   fontWeight="bold"
                   textAnchor="middle"
                 >
-                  100% limit
+                  {t("ui.100_limit", "100% limit")}
                 </text>
 
                 {svgGeometry.hasData ? (
@@ -485,7 +486,7 @@ export function HistoryView({
                           fontWeight="bold"
                           textAnchor="middle"
                         >
-                          RESET
+                          {t("ui.reset", "RESET")}
                         </text>
                       </g>
                     )}
@@ -516,7 +517,7 @@ export function HistoryView({
                       fontWeight="bold"
                       textAnchor="middle"
                     >
-                      NOW
+                      {t("ui.now", "NOW")}
                     </text>
 
                     {/* Observed Solid Line */}
@@ -557,7 +558,7 @@ export function HistoryView({
                           fontWeight="bold"
                           textAnchor="middle"
                         >
-                          {svgGeometry.lastPoint.usedPercent}% used
+                          {svgGeometry.lastPoint.usedPercent}{t("ui.used", "% used")}
                         </text>
                       </g>
                     )}
@@ -606,7 +607,7 @@ export function HistoryView({
                           fontWeight="bold"
                           textAnchor="middle"
                         >
-                          Projected exhaustion
+                          {t("ui.projected_exhaustion_9f0e66", "Projected exhaustion")}
                         </text>
                         <text
                           x={Math.min(440, Math.max(100, svgGeometry.forecastLine.x2 - 60)) + 60}
@@ -637,8 +638,7 @@ export function HistoryView({
                 ) : (
                   /* Empty state */
                   <text x="300" y="110" fill="#71717a" fontSize="11" textAnchor="middle">
-                    No snapshot logs recorded for this window yet. Telemetry daemon samples every 15
-                    min.
+                    {t("ui.no_snapshot_logs_recorded_for_this_windo", "No snapshot logs recorded for this window yet. Telemetry daemon samples every 15 min.")}
                   </text>
                 )}
               </svg>
@@ -651,14 +651,13 @@ export function HistoryView({
                   <Activity className="w-4 h-4 text-cyan-400 shrink-0" />
                   <span>
                     <strong>
-                      {currentEvents.length} snapshot{currentEvents.length === 1 ? "" : "s"}{" "}
-                      recorded.
+                      {currentEvents.length} {t("ui.snapshot", "snapshot")}{currentEvents.length === 1 ? "" : "s"}{" "}
+                      {t("ui.recorded_fb4cfa", "recorded.")}
                     </strong>{" "}
-                    Background daemon records every 15 minutes. Trend slopes refine as new points
-                    arrive.
+                    {t("ui.background_daemon_records_every_15_minut", "Background daemon records every 15 minutes. Trend slopes refine as new points arrive.")}
                   </span>
                 </div>
-                <span className="text-[10px] text-cyan-400 font-mono">15m interval</span>
+                <span className="text-[10px] text-cyan-400 font-mono">{t("ui.15m_interval", "15m interval")}</span>
               </div>
             )}
 
@@ -667,15 +666,15 @@ export function HistoryView({
               <div className="flex flex-wrap items-center gap-4">
                 <span className="flex items-center space-x-1.5">
                   <span className="w-3 h-1 bg-emerald-500 rounded-full" />
-                  <span className="text-zinc-200">Observed (actual telemetry)</span>
+                  <span className="text-zinc-200">{t("ui.observed_actual_telemetry", "Observed (actual telemetry)")}</span>
                 </span>
                 <span className="flex items-center space-x-1.5">
                   <span className="w-3 h-0.5 bg-amber-400 border-dashed border-t-2" />
-                  <span className="text-zinc-200">Forecast (projected trajectory)</span>
+                  <span className="text-zinc-200">{t("ui.forecast_projected_trajectory", "Forecast (projected trajectory)")}</span>
                 </span>
                 <span className="flex items-center space-x-1.5">
                   <span className="w-3 h-0.5 border-t border-dashed border-red-500" />
-                  <span>100% quota limit</span>
+                  <span>{t("ui.100_quota_limit", "100% quota limit")}</span>
                 </span>
               </div>
             </div>
@@ -728,7 +727,7 @@ export function HistoryView({
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                  Linear Pacing
+                  {t("ui.linear_pacing", "Linear Pacing")}
                 </div>
                 {pace ? (
                   <>
@@ -748,7 +747,7 @@ export function HistoryView({
                           : "On pace with schedule"}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                      Ideal budget: {pace.idealUsedPercent.toFixed(1)}% · Actual:{" "}
+                      {t("ui.ideal_budget", "Ideal budget:")} {pace.idealUsedPercent.toFixed(1)}{t("ui.actual", "% · Actual:")}{" "}
                       {latestEvent?.usedPercent ?? 0}%
                     </div>
                   </>
@@ -758,7 +757,7 @@ export function HistoryView({
                       {latestEvent?.resetAt ? "Calculating pace..." : "No reset schedule"}
                     </div>
                     <div className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                      Window has no fixed deadline
+                      {t("ui.window_has_no_fixed_deadline", "Window has no fixed deadline")}
                     </div>
                   </>
                 )}
@@ -774,7 +773,7 @@ export function HistoryView({
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                  Projected Exhaustion
+                  {t("ui.projected_exhaustion", "Projected Exhaustion")}
                 </div>
                 <div className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-0.5">
                   {currentForecast?.exhaustedAt
@@ -805,7 +804,7 @@ export function HistoryView({
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                  Forecast Confidence
+                  {t("ui.forecast_confidence", "Forecast Confidence")}
                 </div>
                 <div className="mt-1">
                   <Badge
@@ -835,10 +834,10 @@ export function HistoryView({
             <CardContent className="p-4 flex items-center justify-between">
               <div>
                 <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                  Telemetry Samples
+                  {t("ui.telemetry_samples", "Telemetry Samples")}
                 </div>
                 <div className="text-base font-bold text-slate-900 dark:text-zinc-100 mt-0.5">
-                  {currentEvents.length} recorded
+                  {currentEvents.length} {t("ui.recorded", "recorded")}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                   {earliestEvent && latestEvent
@@ -860,7 +859,7 @@ export function HistoryView({
 
       {/* 3D Activity Terrain with Real Events Topography */}
       <ActivityTerrain
-        title="Telemetry Activity Terrain"
+        title={t("ui.telemetry_activity_terrain", "Telemetry Activity Terrain")}
         subtitle="3D hourly snapshot density & observation topography (26 weeks)"
         events={events}
       />
@@ -870,15 +869,15 @@ export function HistoryView({
         <CardHeader className="pb-3 flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-              Raw Snapshot Logs & Inspector
+              {t("ui.raw_snapshot_logs_inspector", "Raw Snapshot Logs & Inspector")}
             </CardTitle>
             <CardDescription className="text-xs text-slate-500 dark:text-zinc-400">
-              Inspect immutable JSONL telemetry events, timestamps, and normalized field provenance.
+              {t("ui.inspect_immutable_jsonl_telemetry_events", "Inspect immutable JSONL telemetry events, timestamps, and normalized field provenance.")}
             </CardDescription>
           </div>
           <div className="flex items-center space-x-2">
             <span className="text-xs text-slate-500 dark:text-zinc-400">
-              {events.length} total events in journal
+              {events.length} {t("ui.total_events_in_journal", "total events in journal")}
             </span>
           </div>
         </CardHeader>
@@ -888,19 +887,19 @@ export function HistoryView({
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-zinc-800 text-slate-500 dark:text-zinc-500 font-medium">
-                  <th className="py-2.5">Recorded At (UTC)</th>
-                  <th className="py-2.5">Provider</th>
-                  <th className="py-2.5">Window</th>
-                  <th className="py-2.5">Used %</th>
-                  <th className="py-2.5">Kind</th>
-                  <th className="py-2.5 text-right">Action</th>
+                  <th className="py-2.5">{t("ui.recorded_at_utc", "Recorded At (UTC)")}</th>
+                  <th className="py-2.5">{t("ui.provider", "Provider")}</th>
+                  <th className="py-2.5">{t("ui.window", "Window")}</th>
+                  <th className="py-2.5">{t("ui.used_851951", "Used %")}</th>
+                  <th className="py-2.5">{t("ui.kind", "Kind")}</th>
+                  <th className="py-2.5 text-right">{t("ui.action", "Action")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/60 dark:divide-zinc-800/60 text-slate-700 dark:text-zinc-300">
                 {events.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-6 text-center text-slate-400 dark:text-zinc-500">
-                      No raw snapshot logs recorded yet. Telemetry daemon runs every 15 minutes.
+                      {t("ui.no_raw_snapshot_logs_recorded_yet_teleme", "No raw snapshot logs recorded yet. Telemetry daemon runs every 15 minutes.")}
                     </td>
                   </tr>
                 ) : (
@@ -945,7 +944,7 @@ export function HistoryView({
                             onClick={() => setInspectingSnapshot(event)}
                           >
                             <FileCode className="w-3 h-3" />
-                            <span>Inspect</span>
+                            <span>{t("ui.inspect", "Inspect")}</span>
                           </button>
                         </td>
                       </tr>
@@ -962,12 +961,11 @@ export function HistoryView({
         <AlertTriangle className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
         <div>
           <span className="font-semibold text-amber-700 dark:text-amber-300">
-            Continuous Local History:
+            {t("ui.continuous_local_history", "Continuous Local History:")}
           </span>{" "}
-          All snapshots are strictly stored locally in append-only JSONL files inside your local
-          Kuota application data directory (
+          {t("ui.all_snapshots_are_strictly_stored_locall", "All snapshots are strictly stored locally in append-only JSONL files inside your local Kuota application data directory (")}
           <code className="font-mono text-amber-700 dark:text-amber-300">kuota/history/</code>
-          ). No usage data or API keys are ever transmitted off this device.
+          {t("ui.no_usage_data_or_api_keys_are_ever_trans", "). No usage data or API keys are ever transmitted off this device.")}
         </div>
       </div>
 
@@ -979,7 +977,7 @@ export function HistoryView({
               <div className="flex items-center space-x-2">
                 <FileCode className="w-4 h-4 text-indigo-500 dark:text-indigo-400" />
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
-                  Snapshot Envelope Inspector · {inspectingSnapshot.eventId.slice(0, 12)}…
+                  {t("ui.snapshot_envelope_inspector", "Snapshot Envelope Inspector ·")} {inspectingSnapshot.eventId.slice(0, 12)}…
                 </h3>
               </div>
               <button
@@ -999,11 +997,10 @@ export function HistoryView({
 
               <div className="rounded-xl bg-slate-100 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800/80 p-3 space-y-2 text-slate-600 dark:text-zinc-400">
                 <div className="font-semibold text-slate-900 dark:text-zinc-200">
-                  Field Provenance Guarantee
+                  {t("ui.field_provenance_guarantee", "Field Provenance Guarantee")}
                 </div>
                 <p className="text-[11px] leading-normal text-slate-500 dark:text-zinc-400">
-                  Snapshot timestamps reflect the true vendor fetch time. No API tokens, keys,
-                  passwords, or session cookies are recorded in this immutable envelope.
+                  {t("ui.snapshot_timestamps_reflect_the_true_ven", "Snapshot timestamps reflect the true vendor fetch time. No API tokens, keys, passwords, or session cookies are recorded in this immutable envelope.")}
                 </p>
               </div>
             </div>
@@ -1014,7 +1011,7 @@ export function HistoryView({
                 className="px-4 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-xs font-medium text-slate-800 dark:text-zinc-200 transition-colors cursor-pointer"
                 onClick={() => setInspectingSnapshot(null)}
               >
-                Close
+                {t("ui.close", "Close")}
               </button>
             </div>
           </div>

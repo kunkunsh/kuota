@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Sun, Moon, Laptop } from "lucide-react";
+import { useI18n } from "./i18n.js";
 
 export type ThemeMode = "dark" | "light" | "system";
 
@@ -108,6 +109,7 @@ export function useTheme(): ThemeContextValue {
  * Compact icon button to toggle between Light and Dark themes.
  */
 export function ThemeToggleButton({ className = "" }: { className?: string }) {
+  const { t } = useI18n();
   const { resolvedTheme, toggleTheme } = useTheme();
 
   return (
@@ -121,7 +123,7 @@ export function ThemeToggleButton({ className = "" }: { className?: string }) {
           : "border-zinc-200 bg-zinc-100 text-zinc-700 hover:text-black hover:bg-zinc-200/80"
       } ${className}`}
       title={`Switch to ${resolvedTheme === "dark" ? "light" : "dark"} theme`}
-      aria-label="Toggle theme"
+      aria-label={t("ui.toggle_theme", "Toggle theme")}
     >
       {resolvedTheme === "dark" ? (
         <Sun className="w-3.5 h-3.5 text-amber-400" />
@@ -137,11 +139,12 @@ export function ThemeToggleButton({ className = "" }: { className?: string }) {
  */
 export function ThemeSegmentedSelector({ className = "" }: { className?: string }) {
   const { theme, setTheme } = useTheme();
+  const { t } = useI18n();
 
   const options: { mode: ThemeMode; label: string; icon: typeof Sun }[] = [
-    { mode: "light", label: "Light", icon: Sun },
-    { mode: "dark", label: "Dark", icon: Moon },
-    { mode: "system", label: "System", icon: Laptop },
+    { mode: "light", label: t("theme.light", "Light"), icon: Sun },
+    { mode: "dark", label: t("theme.dark", "Dark"), icon: Moon },
+    { mode: "system", label: t("theme.system", "System"), icon: Laptop },
   ];
 
   return (
